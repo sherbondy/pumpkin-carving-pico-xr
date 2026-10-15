@@ -72,9 +72,14 @@ namespace PumpkinCarving
             Placement.ActiveChanged += a => Carving.Active = !a;
             Placement.Placed += () => Panel?.Flash("Placed! It's anchored to your room now.", 4f);
 
-            // Wait for a valid head pose before placing things relative to it.
+            // Wait for a valid head pose before placing things relative to it. Position can arrive a
+            // few frames before orientation (the emulator reports identity rotation at first), and a
+            // placement made then ends up behind the user.
             float wait = 0f;
-            while (OnDevice && Head.transform.localPosition.sqrMagnitude < 1e-6f && wait < 2f) { wait += Time.deltaTime; yield return null; }
+            while (OnDevice && wait < 3f && (Head.transform.localPosition.sqrMagnitude < 1e-6f
+                   || Quaternion.Angle(Head.transform.localRotation, Quaternion.identity) < 0.01f))
+            { wait += Time.deltaTime; yield return null; }
+            yield return null; // one more frame so the pose is the latest, not the first, sample
             yield return PlaceInitially();
 
             var pumpkin = Bench.SpawnPumpkin(7);
@@ -105,6 +110,8 @@ namespace PumpkinCarving
 
             // Prefer a real table in front of you (plane detection may need a moment).
             DetectedSurface table = null;
+            for (float t = 0f; t < 4f && OnDevice && !Platform.SpatialFrameReady; t += Time.deltaTime)
+                yield return null;
             for (float t = 0f; t < (OnDevice ? 1.5f : 0f) && table == null; t += Time.deltaTime)
             {
                 table = FindTable(head.position, fwd);
@@ -131,23 +138,36 @@ namespace PumpkinCarving
                 float eye = Mathf.Max(head.position.y, 1.2f);
                 Bench.PlaceAt(p, yaw, Mathf.Clamp(eye - 0.66f, 0.55f, 1.1f), true, false);
             }
-            Debug.Log($"[PumpkinApp] Head {head.position} placed bench at {Bench.transform.position} pedestal={Bench.PedestalHeight:F2} surfaces={Platform.Surfaces.Count} table={(table != null)}");
+            int logged = 0;
+            foreach (var s in Platform.Surfaces)
+            {
+                if (!s.IsHorizontalUp || logged++ > 40) continue;
+                var to = s.Center - head.position;
+                to.y = 0f;
+                Debug.Log($"[PumpkinApp] Surface {s.Kind} h={s.Center.y:F2} d={to.magnitude:F2} dot={Vector3.Dot(to.normalized, fwd):F2} ext={s.Extents.x:F2}x{s.Extents.y:F2}");
+            }
+            Debug.Log($"[PumpkinApp] Head {head.position} yaw={head.eulerAngles.y:F0} placed bench at {Bench.transform.position} pedestal={Bench.PedestalHeight:F2} surfaces={Platform.Surfaces.Count} table={(table != null)}");
         }
 
         DetectedSurface FindTable(Vector3 head, Vector3 fwd)
         {
             DetectedSurface best = null;
             float bestScore = float.MaxValue;
+            // (score: lower is better)
             foreach (var s in Platform.Surfaces)
             {
-                if (s.Kind != SurfaceKind.Table || !s.IsHorizontalUp) continue;
+                // Tables, desks, counters and islands; unlabelled horizontal surfaces count too.
+                if (!s.IsHorizontalUp || (s.Kind != SurfaceKind.Table && s.Kind != SurfaceKind.Other)) continue;
+                if (Mathf.Min(s.Extents.x, s.Extents.y) < 0.2f) continue;    // too small to hold the station
                 var to = s.Center - head;
                 float h = s.Center.y;
-                if (h < 0.4f || h > 1.3f) continue;
+                if (h < 0.6f || h > 1.3f) continue;                           // seats are lower than tables
                 to.y = 0f;
                 float dist = to.magnitude;
                 if (dist > 2.2f || Vector3.Dot(to.normalized, fwd) < 0.3f) continue;
-                if (dist < bestScore) { bestScore = dist; best = s; }
+                // Prefer close, central, roomy surfaces.
+                float score = dist - Vector3.Dot(to.normalized, fwd) * 0.5f - Mathf.Min(s.Extents.x, s.Extents.y) * 0.5f;
+                if (score < bestScore) { bestScore = score; best = s; }
             }
             return best;
         }
@@ -163,7 +183,13 @@ namespace PumpkinCarving
         public Vector2 FrontUV()
         {
             var p = Bench.Pumpkin;
-            return p != null ? p.FacingUV(Head.transform.position, 0.53f) : new Vector2(0.75f, 0.53f);
+            if (p == null) return new Vector2(0.75f, 0.53f);
+            // Looking down on a pumpkin (standing at a counter) foreshortens the lower half, so lift
+            // the face towards the stem (v = 0 is the top) the steeper the view gets.
+            var to = Head.transform.position - Bench.PumpkinCenter;
+            float elevation = Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg;
+            float v = 0.53f - 0.08f * Mathf.Clamp01((elevation - 10f) / 30f);
+            return p.FacingUV(Head.transform.position, v);
         }
 
         public void TransferStencil(StencilDesign d)
@@ -176,10 +202,30 @@ namespace PumpkinCarving
 
         public void AutoCarveCurrent()
         {
-            if (Auto.Running) { Auto.Skip(); return; }
+            if (Auto.Running)
+            {
+                // Pressed while the dots are still printing: finish them and carve straight after.
+                // Pressed while carving: finish the carve instantly.
+                if (Auto.Transferring)
+                {
+                    if (!m_CarveQueued) StartCoroutine(CarveAfterTransfer());
+                    m_CarveQueued = true;
+                }
+                Auto.Skip();
+                return;
+            }
             var d = Auto.Transferred ?? m_PendingDesign;
             if (d == null || Bench.Pumpkin == null) return;
             StartCoroutine(Auto.Carve(Bench.Pumpkin, d, Auto.Transferred != null ? Auto.TransferCenter : FrontUV()));
+        }
+
+        bool m_CarveQueued;
+
+        IEnumerator CarveAfterTransfer()
+        {
+            while (Auto.Running) yield return null;
+            m_CarveQueued = false;
+            AutoCarveCurrent();
         }
 
         public void ClearPattern()

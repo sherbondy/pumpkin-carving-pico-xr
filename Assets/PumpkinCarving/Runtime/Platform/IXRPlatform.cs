@@ -87,6 +87,8 @@ namespace PumpkinCarving
         void SetPassthroughNight(float amount);
 
         bool PlaneDetectionRunning { get; }
+        /// <summary>True once spatial data (planes/anchors) is known to be in app space.</summary>
+        bool SpatialFrameReady { get; }
         IReadOnlyList<DetectedSurface> Surfaces { get; }
         event Action SurfacesChanged;
 

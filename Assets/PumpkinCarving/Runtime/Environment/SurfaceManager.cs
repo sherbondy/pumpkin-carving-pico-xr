@@ -87,18 +87,18 @@ namespace PumpkinCarving
             }
         }
 
+        // Width of the soft border where light and shadow fade out before a plane's edge, so the
+        // relight never ends in a hard line where detection stopped short of the real edge.
+        const float k_Feather = 0.09f;
+
         static Mesh BuildMesh(DetectedSurface s)
         {
-            var b = new MeshBuilder();
+            Vector3[] outline;
+            int[] tris;
             if (s.Vertices != null && s.Vertices.Length >= 3 && s.Triangles != null && s.Triangles.Length >= 3)
             {
-                foreach (var v in s.Vertices) b.AddVertex(v, s.Normal, new Vector2(0.5f, 0.5f), Color.white);
-                for (int i = 0; i + 2 < s.Triangles.Length; i += 3)
-                {
-                    int a = s.Triangles[i], c = s.Triangles[i + 1], d = s.Triangles[i + 2];
-                    var n = Vector3.Cross(s.Vertices[c] - s.Vertices[a], s.Vertices[d] - s.Vertices[a]);
-                    if (Vector3.Dot(n, s.Normal) >= 0f) b.AddTriangle(a, c, d); else b.AddTriangle(a, d, c);
-                }
+                outline = s.Vertices;
+                tris = s.Triangles;
             }
             else
             {
@@ -106,13 +106,36 @@ namespace PumpkinCarving
                 var right = s.Rotation * Vector3.right * s.Extents.x;
                 var up = s.Rotation * Vector3.up * s.Extents.y;
                 var c = s.Center;
-                int i0 = b.AddVertex(c - right - up, s.Normal, new Vector2(0, 0), Color.white);
-                int i1 = b.AddVertex(c + right - up, s.Normal, new Vector2(1, 0), Color.white);
-                int i2 = b.AddVertex(c + right + up, s.Normal, new Vector2(1, 1), Color.white);
-                int i3 = b.AddVertex(c - right + up, s.Normal, new Vector2(0, 1), Color.white);
-                var n = Vector3.Cross(b.Positions[i1] - b.Positions[i0], b.Positions[i2] - b.Positions[i0]);
-                if (Vector3.Dot(n, s.Normal) >= 0f) { b.AddTriangle(i0, i1, i2); b.AddTriangle(i0, i2, i3); }
-                else { b.AddTriangle(i0, i2, i1); b.AddTriangle(i0, i3, i2); }
+                outline = new[] { c - right - up, c + right - up, c + right + up, c - right + up };
+                tris = new[] { 0, 1, 2, 0, 2, 3 };
+            }
+
+            // Inner copy scaled about the centroid (an affine map, so the plane's own
+            // triangulation stays valid) at full strength; the original outline at zero.
+            var centroid = Vector3.zero;
+            foreach (var v in outline) centroid += v;
+            centroid /= outline.Length;
+            float minHalf = Mathf.Max(0.05f, Mathf.Min(s.Extents.x, s.Extents.y));
+            float k = Mathf.Clamp(1f - k_Feather / minHalf, 0.45f, 0.95f);
+
+            var b = new MeshBuilder();
+            int n = outline.Length;
+            var solid = Color.white;
+            var clear = new Color(1f, 1f, 1f, 0f);
+            for (int i = 0; i < n; i++) b.AddVertex(centroid + (outline[i] - centroid) * k, s.Normal, new Vector2(0.5f, 0.5f), solid);
+            for (int i = 0; i < n; i++) b.AddVertex(outline[i], s.Normal, new Vector2(0.5f, 0.5f), clear);
+
+            void Tri(int a, int c, int d)
+            {
+                var nrm = Vector3.Cross(b.Positions[c] - b.Positions[a], b.Positions[d] - b.Positions[a]);
+                if (Vector3.Dot(nrm, s.Normal) >= 0f) b.AddTriangle(a, c, d); else b.AddTriangle(a, d, c);
+            }
+            for (int i = 0; i + 2 < tris.Length; i += 3) Tri(tris[i], tris[i + 1], tris[i + 2]);
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                Tri(i, j, n + j);
+                Tri(i, n + j, n + i);
             }
             var mesh = b.ToMesh("Surface");
             mesh.RecalculateBounds();

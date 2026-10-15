@@ -177,6 +177,73 @@ namespace PumpkinCarving.EditorTools
             }
         }
 
+        public const string IconPath = "Assets/PumpkinCarving/Branding/AppIcon.png";
+
+        /// <summary>Renders the lit classic jack-o'-lantern as the 1024² app icon and assigns it.</summary>
+        [MenuItem("Pumpkin Carving/Build/Render App Icon")]
+        public static void RenderAppIcon()
+        {
+            ShaderUtil.allowAsyncCompilation = false;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var root = new GameObject("IconStudio").transform;
+            var rig = LightingRig.Create(root);
+            // Warm room light keeps the skin bright orange at launcher sizes; the lit candle still
+            // makes the face glow.
+            rig.SetMood(LightingMood.Room, 0f);
+
+            var cam = new GameObject("IconCamera").AddComponent<Camera>();
+            cam.transform.SetParent(root);
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.10f, 0.035f, 0.17f, 1f);
+            cam.nearClipPlane = 0.02f;
+            cam.farClipPlane = 50f;
+            cam.allowHDR = false;
+            cam.allowMSAA = true;
+            cam.GetUniversalAdditionalCameraData().renderPostProcessing = false;
+
+            var pk = Pumpkin.Create("IconPumpkin", PumpkinParams.Hero(7), true, 2, root);
+            pk.transform.position = new Vector3(0f, pk.BottomOffset, 0f);
+            pk.transform.rotation = Quaternion.identity;
+            StencilCarver.ApplyInstant(pk.Canvas, StencilLibrary.Get("classic"), new Vector2(0.75f, 0.5f));
+            pk.Candle.SetLit(true, true);
+
+            var c = pk.transform.position + Vector3.up * 0.02f;
+            cam.transform.position = c + new Vector3(0f, 0.06f, -0.62f);
+            cam.transform.LookAt(c);
+            cam.fieldOfView = 36f;
+            pk.Candle.Tick(2.3f, 0.016f);
+            pk.Canvas?.Flush();
+            pk.ApplyProperties();
+            rig.ApplyGlobals(2.3f);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(IconPath));
+            Render(cam, IconPath, 1024, 1024);
+            AssetDatabase.ImportAsset(IconPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(IconPath);
+            importer.textureType = TextureImporterType.Default;
+            importer.mipmapEnabled = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[RenderStudio] App icon written to " + IconPath);
+        }
+
+        public static void RenderAppIconBatch()
+        {
+            try
+            {
+                RenderAppIcon();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                EditorApplication.Exit(1);
+            }
+        }
+
         public static void RenderAllBatch()
         {
             try
@@ -207,15 +274,17 @@ namespace PumpkinCarving.EditorTools
             return go;
         }
 
-        public static void Render(Camera cam, string path)
+        public static void Render(Camera cam, string path) => Render(cam, path, W, H);
+
+        public static void Render(Camera cam, string path, int w, int h)
         {
-            var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            var rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             cam.targetTexture = rt;
             cam.Render();
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
-            var tex = new Texture2D(W, H, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
             tex.Apply();
             RenderTexture.active = prev;
             cam.targetTexture = null;

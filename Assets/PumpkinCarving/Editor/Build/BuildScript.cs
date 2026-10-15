@@ -59,6 +59,14 @@ namespace PumpkinCarving.EditorTools
                 Debug.LogException(e);
                 exit = 1;
             }
+            finally
+            {
+                // Don't leave a machine-specific keystore path in ProjectSettings.
+                PlayerSettings.Android.useCustomKeystore = false;
+                PlayerSettings.Android.keystoreName = "";
+                PlayerSettings.Android.keyaliasName = "";
+                AssetDatabase.SaveAssets();
+            }
             if (Application.isBatchMode) EditorApplication.Exit(exit);
         }
 

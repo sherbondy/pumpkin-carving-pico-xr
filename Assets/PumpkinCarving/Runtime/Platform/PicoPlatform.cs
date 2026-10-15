@@ -27,6 +27,7 @@ namespace PumpkinCarving
         public bool PlaneDetectionRunning { get; private set; }
         public IReadOnlyList<DetectedSurface> Surfaces => m_Surfaces;
         public bool AnchorsSupported { get; private set; }
+        public bool SpatialFrameReady { get; private set; }
         public event Action SurfacesChanged;
 
         readonly Transform m_TrackingSpace;
@@ -232,6 +233,8 @@ namespace PumpkinCarving
             }
             catch (Exception e) { Debug.LogWarning("[PicoPlatform] Anchors unavailable: " + e.Message); }
 
+            SpatialFrameReady = true;
+
             try
             {
                 PXR_Manager.PlaneDetectionDataUpdated += OnPlanes;
@@ -261,8 +264,30 @@ namespace PumpkinCarving
                 var s = m_SurfaceById.TryGetValue(p.uuid, out var existing) ? existing : new DetectedSurface { Id = p.uuid };
                 s.Center = ToWorld(p.position);
                 s.Rotation = ToWorld(p.rotation);
-                var n = s.Rotation * Vector3.forward;
                 s.Kind = KindFromLabel(p.label);
+                if (p.vertices != null && p.vertices.Length >= 3)
+                {
+                    s.Vertices = new Vector3[p.vertices.Length];
+                    for (int i = 0; i < p.vertices.Length; i++)
+                        s.Vertices[i] = ToWorld(p.position + p.rotation * p.vertices[i]);
+                    s.Triangles = null;
+                    if (p.indices != null)
+                    {
+                        s.Triangles = new int[p.indices.Length];
+                        for (int i = 0; i < p.indices.Length; i++) s.Triangles[i] = p.indices[i];
+                    }
+                }
+                // The plane's normal axis isn't documented (local Z is not it in practice), so derive
+                // it from the polygon itself; fall back to whichever local axis best fits the label.
+                var n = PolygonNormal(s.Vertices);
+                if (n.sqrMagnitude < 1e-6f)
+                {
+                    var axes = new[] { s.Rotation * Vector3.up, s.Rotation * Vector3.forward, s.Rotation * Vector3.right };
+                    bool horizontal = s.Kind == SurfaceKind.Floor || s.Kind == SurfaceKind.Table || s.Kind == SurfaceKind.Ceiling;
+                    n = axes[0];
+                    foreach (var ax in axes)
+                        if (horizontal ? Mathf.Abs(ax.y) > Mathf.Abs(n.y) : Mathf.Abs(ax.y) < Mathf.Abs(n.y)) n = ax;
+                }
                 // Plane normal sign isn't documented: orient horizontal planes by their semantics.
                 if (Mathf.Abs(n.y) > 0.8f)
                 {
@@ -275,17 +300,27 @@ namespace PumpkinCarving
                 }
                 s.Normal = n.normalized;
                 if (s.Kind == SurfaceKind.Other && Mathf.Abs(s.Normal.y) < 0.5f) s.Kind = SurfaceKind.Wall;
-                s.Extents = new Vector2(Mathf.Abs(p.box2D.extent.width) * 0.5f, Mathf.Abs(p.box2D.extent.height) * 0.5f);
-                if (p.vertices != null && p.vertices.Length >= 3)
+                if (s.Vertices != null)
                 {
-                    s.Vertices = new Vector3[p.vertices.Length];
-                    for (int i = 0; i < p.vertices.Length; i++)
-                        s.Vertices[i] = ToWorld(p.position + p.rotation * p.vertices[i]);
-                    if (p.indices != null)
+                    // Centre and half-extents from the polygon, in a basis lying in the plane.
+                    var t1 = Vector3.Cross(s.Normal, Mathf.Abs(s.Normal.y) > 0.8f ? Vector3.forward : Vector3.up).normalized;
+                    var t2 = Vector3.Cross(s.Normal, t1);
+                    var c = Vector3.zero;
+                    foreach (var v in s.Vertices) c += v;
+                    c /= s.Vertices.Length;
+                    float a0 = float.MaxValue, a1 = float.MinValue, b0 = float.MaxValue, b1 = float.MinValue;
+                    foreach (var v in s.Vertices)
                     {
-                        s.Triangles = new int[p.indices.Length];
-                        for (int i = 0; i < p.indices.Length; i++) s.Triangles[i] = p.indices[i];
+                        float a = Vector3.Dot(v - c, t1), b = Vector3.Dot(v - c, t2);
+                        a0 = Mathf.Min(a0, a); a1 = Mathf.Max(a1, a); b0 = Mathf.Min(b0, b); b1 = Mathf.Max(b1, b);
                     }
+                    s.Center = c + t1 * (a0 + a1) * 0.5f + t2 * (b0 + b1) * 0.5f;
+                    s.Extents = new Vector2((a1 - a0) * 0.5f, (b1 - b0) * 0.5f);
+                    s.Rotation = Quaternion.LookRotation(s.Normal, t2);
+                }
+                else
+                {
+                    s.Extents = new Vector2(Mathf.Abs(p.box2D.extent.width) * 0.5f, Mathf.Abs(p.box2D.extent.height) * 0.5f);
                 }
                 m_SurfaceById[p.uuid] = s;
                 changed = true;
@@ -294,6 +329,22 @@ namespace PumpkinCarving
             m_Surfaces.Clear();
             m_Surfaces.AddRange(m_SurfaceById.Values);
             SurfacesChanged?.Invoke();
+        }
+
+        /// <summary>Newell's method: robust normal of a (possibly non-convex) polygon.</summary>
+        static Vector3 PolygonNormal(Vector3[] v)
+        {
+            if (v == null || v.Length < 3) return Vector3.zero;
+            var n = Vector3.zero;
+            for (int i = 0; i < v.Length; i++)
+            {
+                var a = v[i];
+                var b = v[(i + 1) % v.Length];
+                n.x += (a.y - b.y) * (a.z + b.z);
+                n.y += (a.z - b.z) * (a.x + b.x);
+                n.z += (a.x - b.x) * (a.y + b.y);
+            }
+            return n.sqrMagnitude > 1e-10f ? n.normalized : Vector3.zero;
         }
 
         static SurfaceKind KindFromLabel(PxrSemanticLabel label)

@@ -64,6 +64,7 @@ namespace PumpkinCarving
         {
             if (Active || m_Bench.Busy) return;
             Active = true;
+            m_Bench.ReleaseAnchor();
             m_StartTime = Time.time;
             m_HasTarget = false;
             m_Reticle.gameObject.SetActive(true);

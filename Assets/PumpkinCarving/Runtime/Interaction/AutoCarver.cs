@@ -13,6 +13,7 @@ namespace PumpkinCarving
     public sealed class AutoCarver : MonoBehaviour
     {
         public bool Running { get; private set; }
+        public bool Transferring { get; private set; }
         public float Progress { get; private set; }
         public StencilDesign Transferred { get; private set; }
         public Vector2 TransferCenter { get; private set; }
@@ -61,7 +62,7 @@ namespace PumpkinCarving
         public IEnumerator Transfer(Pumpkin p, StencilDesign d, Vector2 center)
         {
             if (p == null || p.Canvas == null) yield break;
-            Running = true;
+            Running = Transferring = true;
             m_Skip = false;
             p.Canvas.ClearChannels(UnityEngine.Rendering.ColorWriteMask.Blue);
             var shape = p.Shape;
@@ -89,7 +90,7 @@ namespace PumpkinCarving
             }
             Transferred = d;
             TransferCenter = center;
-            Running = false;
+            Running = Transferring = false;
         }
 
         // ---- Carve ----------------------------------------------------------------------------------

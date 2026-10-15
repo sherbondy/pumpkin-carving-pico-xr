@@ -32,3 +32,6 @@ crashlytics-buildid.txt
 # Test artefacts
 /TestResults*.xml
 /Screenshots/
+
+# Release signing (never commit)
+/Keystore/

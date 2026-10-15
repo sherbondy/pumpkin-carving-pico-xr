@@ -28,6 +28,11 @@ namespace PumpkinCarving
         float m_Spin, m_SpinVelocity;
         object m_Anchor;
         float m_AnchorCheck;
+        bool m_AnchorBound;
+        Pose m_LastAnchorPose;
+        int m_AnchorStable;
+        int m_AnchorGlitches;
+        Pose m_BenchInAnchor;   // bench pose expressed in the anchor's frame
         int m_Seed = 7;
 
         // Spin drag state.
@@ -162,10 +167,30 @@ namespace PumpkinCarving
         {
             PedestalHeight = height;
             OnRealSurface = realSurface;
-            m_Stand.gameObject.SetActive(height > 0.05f);
-            m_Stand.localScale = new Vector3(1f, Mathf.Max(0.01f, height), 1f);
+            ApplyStand();
             Turntable.localPosition = new Vector3(0, height, 0);
             if (Pumpkin != null) PositionPumpkin();
+        }
+
+        bool m_VirtualSupport;
+
+        /// <summary>
+        /// In the immersive world the real table is hidden, so the stump grows down to the floor
+        /// instead of leaving the turntable floating at table height.
+        /// </summary>
+        public void SetVirtualSupport(bool on)
+        {
+            m_VirtualSupport = on;
+            ApplyStand();
+        }
+
+        void ApplyStand()
+        {
+            float below = m_VirtualSupport ? Mathf.Max(0f, transform.position.y) : 0f;
+            float h = PedestalHeight + below;
+            m_Stand.gameObject.SetActive(h > 0.05f);
+            m_Stand.localPosition = new Vector3(0f, -below, 0f);
+            m_Stand.localScale = new Vector3(1f, Mathf.Max(0.01f, h), 1f);
         }
 
         public void SetShadowCatcher(bool on) => m_ShadowCatcher.SetActive(on);
@@ -208,6 +233,7 @@ namespace PumpkinCarving
 
         void Update()
         {
+            if (m_VirtualSupport) ApplyStand();
             if (m_SpinPointer == null)
             {
                 m_Spin += m_SpinVelocity * Time.deltaTime;
@@ -220,15 +246,48 @@ namespace PumpkinCarving
             {
                 m_AnchorCheck = Time.time + 0.25f;
                 var platform = InputHub.Instance?.Platform;
-                if (platform != null && platform.TryLocateAnchor(m_Anchor, out var pose))
+                if (platform != null && !Busy && platform.TryLocateAnchor(m_Anchor, out var pose))
                 {
-                    float dp = Vector3.Distance(transform.position, pose.position);
-                    float da = Quaternion.Angle(transform.rotation, pose.rotation);
-                    if (dp > 0.01f || da > 1f)
-                        Debug.Log($"[Workbench] anchor correction dp={dp:F3} da={da:F1} bench={transform.position}/{transform.rotation.eulerAngles} anchor={pose.position}/{pose.rotation.eulerAngles}");
-                    // Small corrections only; large jumps are relocalisation and are applied too.
-                    transform.SetPositionAndRotation(Vector3.Lerp(transform.position, pose.position, 0.5f),
-                        Quaternion.Slerp(transform.rotation, pose.rotation, 0.5f));
+                    // Some runtimes (e.g. the emulator) settle an anchor a moment after creating it;
+                    // wait until the located pose is steady before binding to it.
+                    bool steady = Vector3.Distance(pose.position, m_LastAnchorPose.position) < 0.01f
+                                  && Quaternion.Angle(pose.rotation, m_LastAnchorPose.rotation) < 1f;
+                    m_LastAnchorPose = pose;
+                    m_AnchorStable = steady ? m_AnchorStable + 1 : 0;
+                    if (!m_AnchorBound && m_AnchorStable < 4) { }
+                    else if (!m_AnchorBound)
+                    {
+                        // Attach relative to the anchor's first located pose. This keeps us exactly
+                        // where we were placed even if the runtime reports anchors in a slightly
+                        // different convention, and follows any later relocalisation.
+                        var inv = Quaternion.Inverse(pose.rotation);
+                        m_BenchInAnchor = new Pose(inv * (transform.position - pose.position), inv * transform.rotation);
+                        m_AnchorBound = true;
+                    }
+                    else
+                    {
+                        var targetPos = pose.position + pose.rotation * m_BenchInAnchor.position;
+                        var targetRot = pose.rotation * m_BenchInAnchor.rotation;
+                        // Upright only: anchors never tilt the carving station.
+                        targetRot = Quaternion.Euler(0f, targetRot.eulerAngles.y, 0f);
+                        float dp = Vector3.Distance(transform.position, targetPos);
+                        float da = Quaternion.Angle(transform.rotation, targetRot);
+                        if (dp > 0.12f || da > 12f)
+                        {
+                            // Implausible jump: ignore it, and stop trusting an anchor that keeps doing it
+                            // (tracking already keeps the station world-locked within a session).
+                            if (++m_AnchorGlitches >= 3)
+                            {
+                                Debug.Log($"[Workbench] Anchor unstable on this runtime (dp={dp:F2} da={da:F1}); staying world-locked.");
+                                ReleaseAnchor();
+                            }
+                        }
+                        else if (dp > 0.008f || da > 1f)
+                        {
+                            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, targetPos, 0.35f),
+                                Quaternion.Slerp(transform.rotation, targetRot, 0.35f));
+                        }
+                    }
                 }
             }
 
@@ -344,12 +403,26 @@ namespace PumpkinCarving
             Busy = false;
         }
 
+        /// <summary>Stop following the anchor (while the station is being moved).</summary>
+        public void ReleaseAnchor()
+        {
+            var platform = InputHub.Instance?.Platform;
+            if (m_Anchor != null && platform != null) platform.DestroyAnchor(m_Anchor);
+            m_Anchor = null;
+            m_AnchorBound = false;
+            m_AnchorStable = 0;
+        }
+
         void CreateAnchor()
         {
             var platform = InputHub.Instance?.Platform;
             if (platform == null || !platform.AnchorsSupported) return;
             if (m_Anchor != null) platform.DestroyAnchor(m_Anchor);
             m_Anchor = null;
+            m_AnchorBound = false;
+            m_AnchorStable = 0;
+            m_AnchorGlitches = 0;
+            m_LastAnchorPose = default;
             platform.CreateAnchor(new Pose(transform.position, transform.rotation), a => m_Anchor = a);
         }
 

@@ -70,7 +70,9 @@ namespace PumpkinCarving
 
         IEnumerator Main()
         {
-            yield return Wait(2.0f);
+            // On the headset/emulator the compositor shows black for several seconds while the app
+            // enters Full Space, so give it time before the first capture.
+            yield return Wait(m_App.Platform.IsDevice ? 10f : 2f);
             var c = m_App.Bench.PumpkinCenter;
             var head = m_App.Head.transform.position;
             m_Front = head - c;
@@ -80,6 +82,7 @@ namespace PumpkinCarving
             switch (m_Spec.Scenario)
             {
                 case "ui": yield return PanelTour(); break;
+                case "planes": yield return PlaneDebug(); break;
                 case "carve": yield return CarveTour(); break;
                 case "hollow": yield return HollowTour(); break;
                 case "stencils": yield return StencilGallery(); break;
@@ -260,6 +263,38 @@ namespace PumpkinCarving
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
         }
 
+        /// <summary>Draws every detected plane outline over the passthrough to validate MR frames.</summary>
+        IEnumerator PlaneDebug()
+        {
+            var root = new GameObject("PlaneDebug").transform;
+            var mat = PumpkinAssets.NewMaterial("PumpkinCarving/Unlit", "PlaneDebug");
+            mat.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+            foreach (var s in m_App.Platform.Surfaces)
+            {
+                if (s.Vertices == null || s.Vertices.Length < 2) continue;
+                var c = s.Kind == SurfaceKind.Table ? Color.yellow : s.Kind == SurfaceKind.Floor ? Color.green : s.Kind == SurfaceKind.Wall ? Color.cyan : Color.magenta;
+                var go = new GameObject("Outline");
+                go.transform.SetParent(root, false);
+                var lr = go.AddComponent<LineRenderer>();
+                lr.useWorldSpace = false;
+                lr.loop = true;
+                lr.widthMultiplier = 0.012f;
+                lr.positionCount = s.Vertices.Length;
+                lr.SetPositions(s.Vertices);
+                lr.sharedMaterial = mat;
+                lr.startColor = lr.endColor = c;
+            }
+            yield return Wait(1f);
+            yield return Shot("planes_with_bench");
+            m_App.Bench.gameObject.SetActive(false);
+            m_App.Panel.gameObject.SetActive(false);
+            yield return Wait(1f);
+            yield return Shot("planes_only");
+            m_App.Bench.gameObject.SetActive(true);
+            m_App.Panel.gameObject.SetActive(true);
+            Destroy(root.gameObject);
+        }
+
         IEnumerator StencilGallery()
         {
             Pose(Front(0.62f, 0.2f));
@@ -409,7 +444,8 @@ namespace PumpkinCarving
         IEnumerator Shot(string name)
         {
             Step(name);
-            if (m_Rig == null) yield return new WaitForSecondsRealtime(1.6f);
+            // The emulator's screen capture trails the app by a couple of seconds.
+            if (m_Rig == null) yield return new WaitForSecondsRealtime(3.0f);
         }
 
         void Step(string name)

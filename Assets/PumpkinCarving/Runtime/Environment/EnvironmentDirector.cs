@@ -139,6 +139,7 @@ namespace PumpkinCarving
             Night = true;
             SetShadowDistance(12f);
             m_Bench.SetShadowCatcher(false);
+            m_Bench.SetVirtualSupport(true);
             SurfaceManager.Instance?.SetReceiversVisible(false);
             m_Decor.Show(Decorations);
             AudioDirector.Instance?.Play(Sfx.Whoosh, center, 0.8f);
@@ -179,6 +180,7 @@ namespace PumpkinCarving
             Mode = WorldMode.Passthrough;
             SetShadowDistance(3.5f);
             m_Bench.SetShadowCatcher(true);
+            m_Bench.SetVirtualSupport(false);
             SurfaceManager.Instance?.SetReceiversVisible(true);
             // Return to the room in whatever day/night state was chosen.
             m_Rig.SetMood(Night ? LightingMood.RoomNight : LightingMood.Room, 1.2f);

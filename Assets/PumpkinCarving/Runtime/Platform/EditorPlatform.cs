@@ -22,6 +22,7 @@ namespace PumpkinCarving
         public bool PassthroughSupported => true;
         public bool PassthroughEnabled { get; private set; } = true;
         public bool PlaneDetectionRunning => true;
+        public bool SpatialFrameReady => true;
         public IReadOnlyList<DetectedSurface> Surfaces => m_Surfaces;
         public bool AnchorsSupported => false;
         public event Action SurfacesChanged;

@@ -27,8 +27,9 @@ Shader "PumpkinCarving/MRReceiver"
         float4 _PC_Blobs[PC_MAX_BLOBS];   // xyz centre of a resting object, w radius
         float _PC_BlobCount;
 
-        struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-        struct V { float4 positionCS : SV_POSITION; float3 posWS : TEXCOORD0; float3 nWS : TEXCOORD1; float2 uv : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
+        // Vertex alpha feathers plane edges (0 on the detected outline, 1 inside).
+        struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+        struct V { float4 positionCS : SV_POSITION; float3 posWS : TEXCOORD0; float3 nWS : TEXCOORD1; float2 uv : TEXCOORD2; float fade : TEXCOORD3; UNITY_VERTEX_OUTPUT_STEREO };
 
         V vert(A v)
         {
@@ -41,14 +42,16 @@ Shader "PumpkinCarving/MRReceiver"
             o.posWS += o.nWS * 0.002;
             o.positionCS = TransformWorldToHClip(o.posWS);
             o.uv = v.uv;
+            o.fade = v.color.a;
             return o;
         }
 
-        float EdgeFade(float2 uv)
+        float EdgeFade(V i)
         {
-            if (_EdgeFade <= 0.0) return 1.0;
-            float r = length(uv - 0.5) * 2.0;
-            return saturate((1.0 - r) / _EdgeFade);
+            float f = smoothstep(0.0, 1.0, i.fade);
+            if (_EdgeFade <= 0.0) return f;
+            float r = length(i.uv - 0.5) * 2.0;
+            return f * saturate((1.0 - r) / _EdgeFade);
         }
 
         float BlobShadow(float3 p)
@@ -90,7 +93,7 @@ Shader "PumpkinCarving/MRReceiver"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float sun = 1.0 - PC_MainShadow(i.posWS);
                 float blob = BlobShadow(i.posWS);
-                float s = saturate(max(sun * _ShadowStrength, blob)) * EdgeFade(i.uv);
+                float s = saturate(max(sun * _ShadowStrength, blob)) * EdgeFade(i);
                 return half4(0, 0, 0, s);
             }
             ENDHLSL
@@ -117,7 +120,7 @@ Shader "PumpkinCarving/MRReceiver"
                 // Real surfaces have unknown albedo; assume a mid-tone warm-grey.
                 float3 albedo = float3(0.42, 0.38, 0.34);
                 float3 light = (PC_JackLight(i.posWS, n) + PC_PointLights(i.posWS, n, 1.0.xxx)) * albedo * _LightGain;
-                float fade = EdgeFade(i.uv);
+                float fade = EdgeFade(i);
                 light *= fade;
                 float l = dot(light, float3(0.3, 0.55, 0.15));
                 float reveal = saturate(l * _Reveal) * _PC_ToneParams.z;
