@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PumpkinCarving
+{
+    /// <summary>Hand joints we use, in tracking space converted to world space by the platform.</summary>
+    public enum HandJointId
+    {
+        Palm, Wrist,
+        ThumbMeta, ThumbProx, ThumbDist, ThumbTip,
+        IndexMeta, IndexProx, IndexInter, IndexDist, IndexTip,
+        MiddleMeta, MiddleProx, MiddleInter, MiddleDist, MiddleTip,
+        RingMeta, RingProx, RingInter, RingDist, RingTip,
+        LittleMeta, LittleProx, LittleInter, LittleDist, LittleTip,
+        Count
+    }
+
+    public sealed class HandState
+    {
+        public bool Tracked;
+        public readonly Vector3[] Joints = new Vector3[(int)HandJointId.Count];
+        public readonly Quaternion[] Rotations = new Quaternion[(int)HandJointId.Count];
+        public readonly float[] Radii = new float[(int)HandJointId.Count];
+        public bool Pinching;
+        public float PinchStrength;
+        public Ray AimRay;
+        public bool AimValid;
+
+        public Vector3 IndexTip => Joints[(int)HandJointId.IndexTip];
+        public Vector3 ThumbTip => Joints[(int)HandJointId.ThumbTip];
+        public Vector3 PinchPoint => (IndexTip + ThumbTip) * 0.5f;
+        public Vector3 IndexDirection => (Joints[(int)HandJointId.IndexTip] - Joints[(int)HandJointId.IndexDist]).normalized;
+        public Vector3 PalmNormal => Rotations[(int)HandJointId.Palm] * Vector3.down;
+    }
+
+    public sealed class ControllerState
+    {
+        public bool Tracked;
+        public Vector3 Position;
+        public Quaternion Rotation = Quaternion.identity;
+        public float Trigger;
+        public float Grip;
+        public bool Primary, Secondary, Menu;
+        public Vector2 Stick;
+        public Ray Ray => new Ray(Position, Rotation * Vector3.forward);
+    }
+
+    public enum SurfaceKind { Floor, Table, Other, Wall, Ceiling }
+
+    public sealed class DetectedSurface
+    {
+        public Guid Id;
+        public SurfaceKind Kind;
+        public Vector3 Center;          // world
+        public Quaternion Rotation;     // world; local XY is the plane, normal = Normal
+        public Vector3 Normal;
+        public Vector2 Extents;         // half size in plane local XY
+        public Vector3[] Vertices;      // world-space polygon (may be null)
+        public int[] Triangles;
+        public bool IsHorizontalUp => Vector3.Dot(Normal, Vector3.up) > 0.85f;
+    }
+
+    /// <summary>
+    /// Platform boundary between the experience and the PICO SDK (see PicoPlatform) or the
+    /// editor/no-device fallback (EditorPlatform). Business logic never touches SDK types.
+    /// All poses returned here are in Unity world space.
+    /// </summary>
+    public interface IXRPlatform
+    {
+        string Name { get; }
+        bool IsDevice { get; }
+        HandState LeftHand { get; }
+        HandState RightHand { get; }
+        ControllerState LeftController { get; }
+        ControllerState RightController { get; }
+        bool HandsActive { get; }
+
+        /// <summary>Eye gaze in world space. False when eye tracking is unavailable (head gaze is used then).</summary>
+        bool TryGetGaze(out Ray gaze);
+        bool EyeTrackingAvailable { get; }
+
+        bool PassthroughSupported { get; }
+        bool PassthroughEnabled { get; }
+        void SetPassthrough(bool on);
+        /// <summary>Night grade of the camera feed. 0 = natural, 1 = full night relight.</summary>
+        void SetPassthroughNight(float amount);
+
+        bool PlaneDetectionRunning { get; }
+        IReadOnlyList<DetectedSurface> Surfaces { get; }
+        event Action SurfacesChanged;
+
+        bool AnchorsSupported { get; }
+        void CreateAnchor(Pose pose, Action<object> onCreated);
+        bool TryLocateAnchor(object anchor, out Pose pose);
+        void DestroyAnchor(object anchor);
+
+        void Haptic(bool right, float amplitude, float seconds);
+        void Tick();
+        void Shutdown();
+    }
+}

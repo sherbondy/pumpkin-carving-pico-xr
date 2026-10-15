@@ -1,0 +1,463 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.XR;
+#if ENABLE_PICO_XR_SDK
+using ByteDance.PICO.XR;
+#endif
+
+namespace PumpkinCarving
+{
+    /// <summary>
+    /// PICO XR mode implementation (PICO Unity SDK 6.1). All SDK poses are reported in tracking
+    /// space and are converted through the XR Origin's camera-offset transform here.
+    /// </summary>
+    public sealed class PicoPlatform : IXRPlatform
+    {
+        public string Name => "PICO XR";
+        public bool IsDevice => !Application.isEditor;
+        public HandState LeftHand { get; } = new HandState();
+        public HandState RightHand { get; } = new HandState();
+        public ControllerState LeftController { get; } = new ControllerState();
+        public ControllerState RightController { get; } = new ControllerState();
+        public bool HandsActive { get; private set; }
+        public bool EyeTrackingAvailable { get; private set; }
+        public bool PassthroughSupported => true;
+        public bool PassthroughEnabled { get; private set; }
+        public bool PlaneDetectionRunning { get; private set; }
+        public IReadOnlyList<DetectedSurface> Surfaces => m_Surfaces;
+        public bool AnchorsSupported { get; private set; }
+        public event Action SurfacesChanged;
+
+        readonly Transform m_TrackingSpace;
+        readonly Camera m_Head;
+        readonly List<DetectedSurface> m_Surfaces = new List<DetectedSurface>();
+        readonly Dictionary<Guid, DetectedSurface> m_SurfaceById = new Dictionary<Guid, DetectedSurface>();
+        float m_LastNight = -1f;
+        Ray m_Gaze;
+        bool m_GazeValid;
+
+        public PicoPlatform(Transform trackingSpace, Camera head)
+        {
+            m_TrackingSpace = trackingSpace;
+            m_Head = head;
+#if ENABLE_PICO_XR_SDK
+            InitEyeTracking();
+            StartMixedReality();
+            PXR_Manager.VstDisplayStatusChanged += OnVstStatus;
+#endif
+        }
+
+        Vector3 ToWorld(Vector3 p) => m_TrackingSpace != null ? m_TrackingSpace.TransformPoint(p) : p;
+        Quaternion ToWorld(Quaternion q) => m_TrackingSpace != null ? m_TrackingSpace.rotation * q : q;
+        Vector3 ToTracking(Vector3 p) => m_TrackingSpace != null ? m_TrackingSpace.InverseTransformPoint(p) : p;
+        Quaternion ToTracking(Quaternion q) => m_TrackingSpace != null ? Quaternion.Inverse(m_TrackingSpace.rotation) * q : q;
+
+        public void Tick()
+        {
+            UpdateControllers();
+#if ENABLE_PICO_XR_SDK
+            try
+            {
+                HandsActive = PXR_HandTracking.GetActiveInputDevice() == ActiveInputDevice.HandTrackingActive;
+            }
+            catch (Exception) { HandsActive = false; }
+            UpdateHand(HandType.HandLeft, LeftHand);
+            UpdateHand(HandType.HandRight, RightHand);
+            UpdateEyes();
+#endif
+        }
+
+        // ---- Controllers (Unity XR input, provided by the PICO loader) ----------------------------
+
+        void UpdateControllers()
+        {
+            ReadController(XRNode.LeftHand, LeftController);
+            ReadController(XRNode.RightHand, RightController);
+        }
+
+        void ReadController(XRNode node, ControllerState s)
+        {
+            var dev = InputDevices.GetDeviceAtXRNode(node);
+            bool isController = dev.isValid && (dev.characteristics & InputDeviceCharacteristics.Controller) != 0
+                                            && (dev.characteristics & InputDeviceCharacteristics.HandTracking) == 0;
+            s.Tracked = false;
+            if (!isController) return;
+            if (dev.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked) return;
+            if (!dev.TryGetFeatureValue(CommonUsages.devicePosition, out var pos)) return;
+            dev.TryGetFeatureValue(CommonUsages.deviceRotation, out var rot);
+            s.Tracked = !HandsActive;
+            s.Position = ToWorld(pos);
+            s.Rotation = ToWorld(rot);
+            dev.TryGetFeatureValue(CommonUsages.trigger, out s.Trigger);
+            dev.TryGetFeatureValue(CommonUsages.grip, out s.Grip);
+            dev.TryGetFeatureValue(CommonUsages.primaryButton, out s.Primary);
+            dev.TryGetFeatureValue(CommonUsages.secondaryButton, out s.Secondary);
+            dev.TryGetFeatureValue(CommonUsages.menuButton, out s.Menu);
+            dev.TryGetFeatureValue(CommonUsages.primary2DAxis, out s.Stick);
+        }
+
+#if ENABLE_PICO_XR_SDK
+        // ---- Hands ---------------------------------------------------------------------------------
+
+        HandJointLocations m_Locations = new HandJointLocations();
+        HandAimState m_Aim = new HandAimState();
+
+        void UpdateHand(HandType type, HandState h)
+        {
+            bool ok;
+            try { ok = PXR_HandTracking.GetJointLocations(type, ref m_Locations); }
+            catch (Exception) { ok = false; }
+            h.Tracked = ok && m_Locations.isActive != 0 && m_Locations.jointLocations != null && HandsActive;
+            if (!h.Tracked)
+            {
+                h.Pinching = false;
+                h.PinchStrength = 0f;
+                h.AimValid = false;
+                return;
+            }
+            int n = Mathf.Min(m_Locations.jointLocations.Length, (int)HandJointId.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var loc = m_Locations.jointLocations[i];
+                h.Joints[i] = ToWorld(loc.pose.Position.ToVector3());
+                h.Rotations[i] = ToWorld(loc.pose.Orientation.ToQuat());
+                h.Radii[i] = loc.radius > 0f ? loc.radius : 0.008f;
+            }
+
+            bool aimOk;
+            try { aimOk = PXR_HandTracking.GetAimState(type, ref m_Aim); }
+            catch (Exception) { aimOk = false; }
+            float pinchDist = (h.IndexTip - h.ThumbTip).magnitude;
+            bool distPinch = h.Pinching ? pinchDist < 0.032f : pinchDist < 0.018f;
+            bool aimPinch = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayTouched) != 0;
+            h.Pinching = aimPinch || distPinch;
+            h.PinchStrength = aimOk ? Mathf.Max(m_Aim.touchStrengthRay, Mathf.InverseLerp(0.06f, 0.015f, pinchDist))
+                                    : Mathf.InverseLerp(0.06f, 0.015f, pinchDist);
+            h.AimValid = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayValid) != 0;
+            if (h.AimValid)
+            {
+                var p = ToWorld(m_Aim.aimRayPose.Position.ToVector3());
+                var r = ToWorld(m_Aim.aimRayPose.Orientation.ToQuat());
+                h.AimRay = new Ray(p, r * Vector3.forward);
+            }
+            else
+            {
+                // Shoulder-to-pinch ray as a fallback.
+                var head = m_Head != null ? m_Head.transform.position : Vector3.zero;
+                var shoulder = head + Vector3.down * 0.15f + (type == HandType.HandLeft ? -1f : 1f) * 0.15f * (m_Head != null ? m_Head.transform.right : Vector3.right);
+                h.AimRay = new Ray(h.PinchPoint, (h.PinchPoint - shoulder).normalized);
+                h.AimValid = true;
+            }
+        }
+
+        // ---- Eyes ----------------------------------------------------------------------------------
+
+        bool m_EyeStarted;
+        EyeTrackingData m_EyeData;
+
+        void InitEyeTracking()
+        {
+            try
+            {
+                bool supported = false;
+                int count = 0;
+                EyeTrackingMode[] modes = new EyeTrackingMode[2];
+                int r = PXR_MotionTracking.GetEyeTrackingSupported(ref supported, ref count, ref modes);
+                if (r == 0 && supported)
+                {
+                    var start = new EyeTrackingStartInfo { needCalibration = 1, mode = EyeTrackingMode.PXR_ETM_BOTH };
+                    m_EyeStarted = PXR_MotionTracking.StartEyeTracking(ref start) == 0;
+                    m_EyeData = new EyeTrackingData { eyeDatas = new PerEyeData[(int)PerEyeUsage.EyeCount] };
+                    for (int i = 0; i < m_EyeData.eyeDatas.Length; i++)
+                        m_EyeData.eyeDatas[i].SetVersion(PXR_MotionTracking.PXR_EYE_TRACKING_API_VERSION);
+                }
+                Debug.Log($"[PicoPlatform] Eye tracking supported={supported} started={m_EyeStarted}");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[PicoPlatform] Eye tracking unavailable: " + e.Message);
+            }
+        }
+
+        void UpdateEyes()
+        {
+            m_GazeValid = false;
+            EyeTrackingAvailable = false;
+            if (!m_EyeStarted || m_Head == null) return;
+            try
+            {
+                bool tracking = false;
+                var state = new EyeTrackingState();
+                if (PXR_MotionTracking.GetEyeTrackingState(ref tracking, ref state) != 0 || !tracking) return;
+                var info = new EyeTrackingDataGetInfo
+                {
+                    displayTime = 0,
+                    flags = EyeTrackingDataGetFlags.PXR_EYE_POSITION | EyeTrackingDataGetFlags.PXR_EYE_ORIENTATION
+                };
+                if (PXR_MotionTracking.GetEyeTrackingData(ref info, ref m_EyeData) != 0) return;
+                var c = m_EyeData.eyeDatas[(int)PerEyeUsage.Combined];
+                if (c.isPoseValid == 0) return;
+                Vector3 origin = c.pose.position.ToVector3FlippedZ();
+                Quaternion rot = c.pose.orientation.ToQuatFlippedZ();
+                Vector3 dirTracking = rot * Vector3.forward;
+
+                // The SDK docs are ambiguous about the space; gaze stays near head-forward, so pick
+                // whichever interpretation (tracking space vs head-relative) agrees with the head.
+                var headT = m_Head.transform;
+                Vector3 asTracking = (m_TrackingSpace != null ? m_TrackingSpace.rotation * dirTracking : dirTracking).normalized;
+                Vector3 asHead = (headT.rotation * dirTracking).normalized;
+                Vector3 dir = Vector3.Dot(asTracking, headT.forward) >= Vector3.Dot(asHead, headT.forward) ? asTracking : asHead;
+                Vector3 o = origin.sqrMagnitude > 0.01f && (ToWorld(origin) - headT.position).sqrMagnitude < 0.04f ? ToWorld(origin) : headT.position;
+                m_Gaze = new Ray(o, dir);
+                m_GazeValid = true;
+                EyeTrackingAvailable = true;
+            }
+            catch (Exception)
+            {
+                m_GazeValid = false;
+            }
+        }
+
+        // ---- Mixed reality ---------------------------------------------------------------------------
+
+        async void StartMixedReality()
+        {
+            if (Application.isEditor) return;
+            try
+            {
+                var anchorResult = await PXR_MixedReality.StartSenseDataProvider(PxrSenseDataProviderType.SpatialAnchor);
+                AnchorsSupported = anchorResult == PxrResult.SUCCESS;
+                Debug.Log("[PicoPlatform] Spatial anchor provider: " + anchorResult);
+            }
+            catch (Exception e) { Debug.LogWarning("[PicoPlatform] Anchors unavailable: " + e.Message); }
+
+            try
+            {
+                PXR_Manager.PlaneDetectionDataUpdated += OnPlanes;
+                var planeResult = await PXR_MixedReality.StartSenseDataProvider(PxrSenseDataProviderType.PlaneDetection);
+                PlaneDetectionRunning = planeResult == PxrResult.SUCCESS;
+                Debug.Log("[PicoPlatform] Plane detection provider: " + planeResult);
+                if (PlaneDetectionRunning)
+                {
+                    var (res, planes) = await PXR_MixedReality.QueryPlaneAnchorAsync();
+                    if (res == PxrResult.SUCCESS && planes != null) OnPlanes(planes);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[PicoPlatform] Plane detection unavailable: " + e.Message); }
+        }
+
+        void OnPlanes(List<PxrPlaneData> planes)
+        {
+            bool changed = false;
+            foreach (var p in planes)
+            {
+                if (p.state == MeshChangeState.Removed)
+                {
+                    if (m_SurfaceById.Remove(p.uuid)) changed = true;
+                    continue;
+                }
+                if (p.position == Vector3.zero && p.rotation == Quaternion.identity) continue; // pose invalid
+                var s = m_SurfaceById.TryGetValue(p.uuid, out var existing) ? existing : new DetectedSurface { Id = p.uuid };
+                s.Center = ToWorld(p.position);
+                s.Rotation = ToWorld(p.rotation);
+                var n = s.Rotation * Vector3.forward;
+                s.Kind = KindFromLabel(p.label);
+                // Plane normal sign isn't documented: orient horizontal planes by their semantics.
+                if (Mathf.Abs(n.y) > 0.8f)
+                {
+                    bool shouldFaceUp = s.Kind != SurfaceKind.Ceiling;
+                    if ((n.y > 0f) != shouldFaceUp) n = -n;
+                }
+                else if (m_Head != null && Vector3.Dot(n, m_Head.transform.position - s.Center) < 0f)
+                {
+                    n = -n; // walls face the room
+                }
+                s.Normal = n.normalized;
+                if (s.Kind == SurfaceKind.Other && Mathf.Abs(s.Normal.y) < 0.5f) s.Kind = SurfaceKind.Wall;
+                s.Extents = new Vector2(Mathf.Abs(p.box2D.extent.width) * 0.5f, Mathf.Abs(p.box2D.extent.height) * 0.5f);
+                if (p.vertices != null && p.vertices.Length >= 3)
+                {
+                    s.Vertices = new Vector3[p.vertices.Length];
+                    for (int i = 0; i < p.vertices.Length; i++)
+                        s.Vertices[i] = ToWorld(p.position + p.rotation * p.vertices[i]);
+                    if (p.indices != null)
+                    {
+                        s.Triangles = new int[p.indices.Length];
+                        for (int i = 0; i < p.indices.Length; i++) s.Triangles[i] = p.indices[i];
+                    }
+                }
+                m_SurfaceById[p.uuid] = s;
+                changed = true;
+            }
+            if (!changed) return;
+            m_Surfaces.Clear();
+            m_Surfaces.AddRange(m_SurfaceById.Values);
+            SurfacesChanged?.Invoke();
+        }
+
+        static SurfaceKind KindFromLabel(PxrSemanticLabel label)
+        {
+            switch (label)
+            {
+                case PxrSemanticLabel.Floor: return SurfaceKind.Floor;
+                case PxrSemanticLabel.Ceiling: return SurfaceKind.Ceiling;
+                case PxrSemanticLabel.Wall:
+                case PxrSemanticLabel.VirtualWall:
+                case PxrSemanticLabel.Door:
+                case PxrSemanticLabel.Window:
+                    return SurfaceKind.Wall;
+                case PxrSemanticLabel.Table:
+                case PxrSemanticLabel.Cabinet:
+                case PxrSemanticLabel.Sofa:
+                case PxrSemanticLabel.Chair:
+                case PxrSemanticLabel.Bed:
+                    return SurfaceKind.Table;
+                default: return SurfaceKind.Other;
+            }
+        }
+
+        void OnVstStatus(PxrVstStatus status)
+        {
+            Debug.Log("[PicoPlatform] VST status " + status);
+        }
+#endif
+
+        public bool TryGetGaze(out Ray gaze)
+        {
+            gaze = m_Gaze;
+            return m_GazeValid;
+        }
+
+        public void SetPassthrough(bool on)
+        {
+            PassthroughEnabled = on;
+#if ENABLE_PICO_XR_SDK
+            try { PXR_Manager.EnableVideoSeeThrough = on; }
+            catch (Exception e) { Debug.LogWarning("[PicoPlatform] VST toggle failed: " + e.Message); }
+#endif
+            if (on && m_LastNight > 0f) ApplyNight(m_LastNight, true);
+        }
+
+        public void SetPassthroughNight(float amount)
+        {
+            amount = Mathf.Clamp01(amount);
+            if (Mathf.Abs(amount - m_LastNight) < 0.02f) return;
+            ApplyNight(amount, false);
+        }
+
+        bool m_EffectUnsupported;
+        float m_LastEffectTime = -1f;
+
+        void ApplyNight(float amount, bool force)
+        {
+            m_LastNight = amount;
+#if ENABLE_PICO_XR_SDK
+            if (Application.isEditor || m_EffectUnsupported) return;
+            // The runtime ramps the effect itself; a few updates per second are plenty.
+            if (!force && amount > 0.001f && amount < 0.999f && Time.unscaledTime - m_LastEffectTime < 0.25f) return;
+            m_LastEffectTime = Time.unscaledTime;
+            try
+            {
+                // Colour temperature can't be combined with the others on Swan, so the cool tint
+                // comes from the eye-buffer overlay; here we only dim and desaturate the feed.
+                int r = PXR_MixedReality.EnableVideoSeeThroughEffect(amount > 0.001f || force);
+                r |= PXR_MixedReality.SetVideoSeeThroughEffect(PxrLayerEffect.Brightness, -32f * amount, 0.2f);
+                r |= PXR_MixedReality.SetVideoSeeThroughEffect(PxrLayerEffect.Saturation, -38f * amount, 0.2f);
+                r |= PXR_MixedReality.SetVideoSeeThroughEffect(PxrLayerEffect.Contrast, 6f * amount, 0.2f);
+                if (r != 0)
+                {
+                    // e.g. the PICO Emulator has no passthrough style support; the overlay still works.
+                    m_EffectUnsupported = true;
+                    Debug.Log("[PicoPlatform] VST colour effects unavailable (" + r + "); using overlay only.");
+                }
+            }
+            catch (Exception e)
+            {
+                m_EffectUnsupported = true;
+                Debug.LogWarning("[PicoPlatform] VST effect failed: " + e.Message);
+            }
+#endif
+        }
+
+        // ---- Anchors -------------------------------------------------------------------------------
+
+        public async void CreateAnchor(Pose pose, Action<object> onCreated)
+        {
+#if ENABLE_PICO_XR_SDK
+            if (!AnchorsSupported) { onCreated?.Invoke(null); return; }
+            try
+            {
+                var (result, handle, uuid) = await PXR_MixedReality.CreateSpatialAnchorAsync(ToTracking(pose.position), ToTracking(pose.rotation));
+                Debug.Log($"[PicoPlatform] Anchor create {result} {uuid}");
+                onCreated?.Invoke(result == PxrResult.SUCCESS ? (object)handle : null);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[PicoPlatform] Anchor create failed: " + e.Message);
+                onCreated?.Invoke(null);
+            }
+#else
+            onCreated?.Invoke(null);
+#endif
+        }
+
+        public bool TryLocateAnchor(object anchor, out Pose pose)
+        {
+            pose = default;
+#if ENABLE_PICO_XR_SDK
+            if (!(anchor is ulong handle)) return false;
+            try
+            {
+                if (PXR_MixedReality.LocateAnchor(handle, out var p, out var r) != PxrResult.SUCCESS) return false;
+                if (p == Vector3.zero && r == Quaternion.identity) return false; // not tracked
+                pose = new Pose(ToWorld(p), ToWorld(r));
+                return true;
+            }
+            catch (Exception) { return false; }
+#else
+            return false;
+#endif
+        }
+
+        public void DestroyAnchor(object anchor)
+        {
+#if ENABLE_PICO_XR_SDK
+            if (anchor is ulong handle)
+            {
+                try { PXR_MixedReality.DestroyAnchor(handle); } catch (Exception) { }
+            }
+#endif
+        }
+
+        public void Haptic(bool right, float amplitude, float seconds)
+        {
+#if ENABLE_PICO_XR_SDK
+            if (Application.isEditor || HandsActive) return;
+            try
+            {
+                PXR_Input.SendHapticImpulse(right ? PXR_Input.VibrateType.RightController : PXR_Input.VibrateType.LeftController,
+                    Mathf.Clamp01(amplitude), Mathf.Clamp(Mathf.RoundToInt(seconds * 1000f), 1, 1000), 170);
+            }
+            catch (Exception) { }
+#endif
+        }
+
+        public void Shutdown()
+        {
+#if ENABLE_PICO_XR_SDK
+            PXR_Manager.PlaneDetectionDataUpdated -= OnPlanes;
+            PXR_Manager.VstDisplayStatusChanged -= OnVstStatus;
+            try
+            {
+                if (m_EyeStarted)
+                {
+                    var stop = new EyeTrackingStopInfo();
+                    PXR_MotionTracking.StopEyeTracking(ref stop);
+                }
+            }
+            catch (Exception) { }
+#endif
+        }
+    }
+}

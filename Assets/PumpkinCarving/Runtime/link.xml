@@ -1,0 +1,7 @@
+<linker>
+  <!-- PicoEventGuard binds the loader's private event handler by reflection. -->
+  <assembly fullname="ByteDance.PICO.XR">
+    <type fullname="ByteDance.PICO.XR.PXR_Loader" preserve="all" />
+    <type fullname="ByteDance.PICO.XR.PXR_Plugin" preserve="all" />
+  </assembly>
+</linker>

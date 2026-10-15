@@ -1,0 +1,441 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PumpkinCarving
+{
+    public static class UITheme
+    {
+        public static readonly Color PanelTop = new Color(0.17f, 0.07f, 0.24f, 0.94f);
+        public static readonly Color PanelBottom = new Color(0.06f, 0.025f, 0.10f, 0.94f);
+        public static readonly Color ButtonTop = new Color(0.26f, 0.12f, 0.34f, 0.96f);
+        public static readonly Color ButtonBottom = new Color(0.15f, 0.06f, 0.21f, 0.96f);
+        public static readonly Color ActiveTop = new Color(1.0f, 0.55f, 0.12f, 0.98f);
+        public static readonly Color ActiveBottom = new Color(0.85f, 0.30f, 0.04f, 0.98f);
+        public static readonly Color Orange = new Color(1f, 0.55f, 0.12f, 1f);
+        public static readonly Color Ember = new Color(1f, 0.42f, 0.06f, 1f);
+        public static readonly Color Ghost = new Color(0.62f, 1f, 0.7f, 1f);
+        public static readonly Color Text = new Color(1f, 0.94f, 0.84f, 1f);
+        public static readonly Color TextDim = new Color(0.78f, 0.68f, 0.85f, 1f);
+        public static readonly Color TextDark = new Color(0.16f, 0.06f, 0.02f, 1f);
+        public static readonly Color Rim = new Color(1f, 0.6f, 0.2f, 0.55f);
+    }
+
+    /// <summary>Procedurally rasterised UI icons (white on transparent, tinted by the shader).</summary>
+    public static class IconFactory
+    {
+        static readonly Dictionary<string, Texture2D> s_Cache = new Dictionary<string, Texture2D>();
+        const int N = 96;
+
+        public static Texture2D Get(string name)
+        {
+            if (s_Cache.TryGetValue(name, out var t) && t != null) return t;
+            t = Draw(name);
+            s_Cache[name] = t;
+            return t;
+        }
+
+        delegate float Sdf(Vector2 p);
+
+        static Texture2D Draw(string name)
+        {
+            Sdf f = Shape(name);
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { name = "Icon_" + name, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[N * N];
+            float aa = 1.6f / N;
+            for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                var p = new Vector2((x + 0.5f) / N * 2f - 1f, (y + 0.5f) / N * 2f - 1f);
+                float d = f(p);
+                byte a = (byte)(Mathf.Clamp01(0.5f - d / aa) * 255f);
+                px[y * N + x] = new Color32(255, 255, 255, a);
+            }
+            tex.SetPixels32(px);
+            tex.Apply(true, true);
+            return tex;
+        }
+
+        // SDF primitives (p in [-1,1]^2, negative inside).
+        static float Circle(Vector2 p, Vector2 c, float r) => (p - c).magnitude - r;
+        static float Ring(Vector2 p, Vector2 c, float r, float w) => Mathf.Abs((p - c).magnitude - r) - w;
+        static float Seg(Vector2 p, Vector2 a, Vector2 b, float w)
+        {
+            var pa = p - a; var ba = b - a;
+            float h = Mathf.Clamp01(Vector2.Dot(pa, ba) / Vector2.Dot(ba, ba));
+            return (pa - ba * h).magnitude - w;
+        }
+        static float Poly(Vector2 p, Vector2[] v)
+        {
+            float d = Vector2.Dot(p - v[0], p - v[0]);
+            float s = 1f;
+            for (int i = 0, j = v.Length - 1; i < v.Length; j = i, i++)
+            {
+                var e = v[j] - v[i]; var w = p - v[i];
+                var b = w - e * Mathf.Clamp01(Vector2.Dot(w, e) / Vector2.Dot(e, e));
+                d = Mathf.Min(d, Vector2.Dot(b, b));
+                bool c1 = p.y >= v[i].y, c2 = p.y < v[j].y, c3 = e.x * w.y > e.y * w.x;
+                if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+            }
+            return s * Mathf.Sqrt(d);
+        }
+        static float Arc(Vector2 p, Vector2 c, float r, float w, float a0, float a1)
+        {
+            var q = p - c;
+            float a = Mathf.Atan2(q.y, q.x);
+            float mid = (a0 + a1) * 0.5f, half = (a1 - a0) * 0.5f;
+            float da = Mathf.Abs(Mathf.DeltaAngle(a * Mathf.Rad2Deg, mid * Mathf.Rad2Deg) * Mathf.Deg2Rad);
+            if (da <= half) return Mathf.Abs(q.magnitude - r) - w;
+            var e0 = c + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r;
+            var e1 = c + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r;
+            return Mathf.Min((p - e0).magnitude, (p - e1).magnitude) - w;
+        }
+        static Vector2[] Scale(Vector2[] v, float s, Vector2 o)
+        {
+            var r = new Vector2[v.Length];
+            for (int i = 0; i < v.Length; i++) r[i] = v[i] * s + o;
+            return r;
+        }
+
+        static Sdf Shape(string name)
+        {
+            switch (name)
+            {
+                case "undo":
+                    return p => Mathf.Min(Arc(p, new Vector2(0.1f, -0.05f), 0.5f, 0.09f, -1.2f, 2.6f),
+                        Poly(p, new[] { new Vector2(-0.75f, 0.3f), new Vector2(-0.25f, 0.42f), new Vector2(-0.52f, -0.05f) }));
+                case "plus":
+                    return p => Mathf.Min(Seg(p, new Vector2(-0.6f, 0), new Vector2(0.6f, 0), 0.12f), Seg(p, new Vector2(0, -0.6f), new Vector2(0, 0.6f), 0.12f));
+                case "pumpkin":
+                    return p => Mathf.Min(Mathf.Min(Circle(new Vector2(p.x * 0.8f, p.y), new Vector2(0, -0.12f), 0.58f),
+                            Circle(new Vector2(p.x * 1.1f, p.y), new Vector2(0, -0.12f), 0.55f)),
+                        Seg(p, new Vector2(0, 0.35f), new Vector2(0.12f, 0.78f), 0.1f));
+                case "flame":
+                {
+                    var pts = new List<Vector2>();
+                    for (int i = 0; i < 40; i++)
+                    {
+                        float t = i / 40f * MathUtil.TwoPi;
+                        float r = 0.5f;
+                        var q = new Vector2(Mathf.Sin(t) * r * 0.85f, -Mathf.Cos(t) * r);
+                        if (q.y > 0f) q.x *= Mathf.Lerp(1f, 0.05f, q.y / r);
+                        q.y = q.y > 0f ? q.y * 1.75f : q.y;
+                        pts.Add(q + new Vector2(0, -0.15f));
+                    }
+                    var arr = pts.ToArray();
+                    return p => Poly(p, arr);
+                }
+                case "moon":
+                    return p => Mathf.Max(Circle(p, Vector2.zero, 0.62f), -Circle(p, new Vector2(0.32f, 0.22f), 0.5f));
+                case "sun":
+                    return p =>
+                    {
+                        float d = Circle(p, Vector2.zero, 0.32f);
+                        for (int i = 0; i < 8; i++)
+                        {
+                            float a = i * Mathf.PI / 4f;
+                            var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                            d = Mathf.Min(d, Seg(p, dir * 0.5f, dir * 0.78f, 0.08f));
+                        }
+                        return d;
+                    };
+                case "portal":
+                    return p => Mathf.Min(Ring(p, Vector2.zero, 0.62f, 0.08f),
+                        Mathf.Min(Arc(p, Vector2.zero, 0.38f, 0.07f, 0.3f, 3.6f), Circle(p, Vector2.zero, 0.12f)));
+                case "eye":
+                    return p =>
+                    {
+                        float lens = Mathf.Max(Circle(p, new Vector2(0, -0.5f), 0.92f), Circle(p, new Vector2(0, 0.5f), 0.92f));
+                        return Mathf.Min(Mathf.Abs(lens) - 0.07f, Circle(p, Vector2.zero, 0.2f));
+                    };
+                case "pin":
+                    return p => Mathf.Min(Mathf.Max(Circle(p, new Vector2(0, 0.2f), 0.42f), -Circle(p, new Vector2(0, 0.2f), 0.16f)),
+                        Poly(p, new[] { new Vector2(-0.33f, 0.0f), new Vector2(0.33f, 0.0f), new Vector2(0f, -0.75f) }));
+                case "sparkle":
+                {
+                    var s1 = Scale(StencilLibrary.Star(Vector2.zero, 1f, 0.22f, 4, 0f), 0.62f, new Vector2(-0.15f, -0.1f));
+                    var s2 = Scale(StencilLibrary.Star(Vector2.zero, 1f, 0.22f, 4, 0f), 0.3f, new Vector2(0.5f, 0.5f));
+                    return p => Mathf.Min(Poly(p, s1), Poly(p, s2));
+                }
+                case "music":
+                    return p => Mathf.Min(Mathf.Min(Circle(new Vector2(p.x, p.y * 1.3f), new Vector2(-0.35f, -0.7f), 0.22f), Circle(new Vector2(p.x, p.y * 1.3f), new Vector2(0.4f, -0.5f), 0.22f)),
+                        Mathf.Min(Mathf.Min(Seg(p, new Vector2(-0.16f, -0.5f), new Vector2(-0.16f, 0.6f), 0.07f), Seg(p, new Vector2(0.58f, -0.35f), new Vector2(0.58f, 0.75f), 0.07f)),
+                            Seg(p, new Vector2(-0.16f, 0.6f), new Vector2(0.58f, 0.75f), 0.1f)));
+                case "bat":
+                {
+                    var b = Scale(StencilLibrary.Bat(Vector2.zero, 2f, 0f), 0.85f, Vector2.zero);
+                    return p => Poly(p, b);
+                }
+                case "ghost":
+                {
+                    var g = Scale(CarveTools.StampPolygon(StampShape.Ghost, 0.04f), 36f, new Vector2(0, -0.05f));
+                    return p => Mathf.Max(Poly(p, g), -Mathf.Min(Circle(p, new Vector2(-0.2f, 0.25f), 0.1f), Circle(p, new Vector2(0.2f, 0.25f), 0.1f)));
+                }
+                case "spinL":
+                    return p => Mathf.Min(Arc(p, Vector2.zero, 0.55f, 0.09f, 0.6f, 5.2f),
+                        Poly(p, new[] { new Vector2(0.25f, 0.62f), new Vector2(0.75f, 0.6f), new Vector2(0.5f, 0.18f) }));
+                case "spinR":
+                    return p => Mathf.Min(Arc(new Vector2(-p.x, p.y), Vector2.zero, 0.55f, 0.09f, 0.6f, 5.2f),
+                        Poly(new Vector2(-p.x, p.y), new[] { new Vector2(0.25f, 0.62f), new Vector2(0.75f, 0.6f), new Vector2(0.5f, 0.18f) }));
+                case "trash":
+                    return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.45f, 0.35f), new Vector2(0.45f, 0.35f), new Vector2(0.35f, -0.75f), new Vector2(-0.35f, -0.75f) }),
+                        Seg(p, new Vector2(-0.6f, 0.52f), new Vector2(0.6f, 0.52f), 0.08f));
+                case "hand":
+                    return p => Mathf.Min(Circle(p, new Vector2(0, -0.25f), 0.42f),
+                        Mathf.Min(Mathf.Min(Seg(p, new Vector2(-0.3f, 0f), new Vector2(-0.38f, 0.62f), 0.1f), Seg(p, new Vector2(-0.08f, 0.05f), new Vector2(-0.1f, 0.78f), 0.1f)),
+                            Mathf.Min(Seg(p, new Vector2(0.14f, 0.05f), new Vector2(0.16f, 0.72f), 0.1f), Seg(p, new Vector2(0.34f, -0.05f), new Vector2(0.4f, 0.5f), 0.09f))));
+                case "candle":
+                    return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.25f, -0.8f), new Vector2(0.25f, -0.8f), new Vector2(0.25f, 0.15f), new Vector2(-0.25f, 0.15f) }),
+                        Mathf.Min(Circle(new Vector2(p.x, (p.y - 0.45f) * 0.6f), Vector2.zero, 0.14f), Seg(p, new Vector2(0, 0.15f), new Vector2(0, 0.3f), 0.04f)));
+                default:
+                    return p => Circle(p, Vector2.zero, 0.5f);
+            }
+        }
+    }
+
+    public static class UIText
+    {
+        public static TextMeshPro Make(Transform parent, string text, float height, Color color, bool title = false,
+            TextAlignmentOptions align = TextAlignmentOptions.Center, float width = 0.2f)
+        {
+            var go = new GameObject("Text");
+            go.transform.SetParent(parent, false);
+            var tmp = go.AddComponent<TextMeshPro>();
+            var assets = PumpkinAssets.Instance;
+            var font = title ? assets?.titleFont : assets?.bodyFont;
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            // TextMeshPro (3D): fontSize 10 is ~1 world unit tall, so height (m) * 10.
+            tmp.fontSize = height * 10f / 0.72f;
+            tmp.color = color;
+            tmp.alignment = align;
+            tmp.enableWordWrapping = true;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.rectTransform.sizeDelta = new Vector2(width, height * 2.4f);
+            tmp.renderer.shadowCastingMode = ShadowCastingMode.Off;
+            tmp.renderer.receiveShadows = false;
+            tmp.sortingOrder = 10;
+            return tmp;
+        }
+    }
+
+    /// <summary>A rounded-rect surface drawn with the UIPanel shader.</summary>
+    public sealed class UISurface : MonoBehaviour
+    {
+        static Material s_Mat;
+        static Mesh s_Quad;
+        MeshRenderer m_Renderer;
+        MaterialPropertyBlock m_Mpb;
+        public Vector2 Size;
+        public float Pad = 0.012f;
+        public float Radius = 0.01f;
+        public Color Top = UITheme.ButtonTop, Bottom = UITheme.ButtonBottom, Rim = UITheme.Rim;
+        public Color Glow = new Color(1f, 0.5f, 0.1f, 0f);
+        public Texture Icon;
+        public Color IconColor = new Color(1, 1, 1, 0);
+        public Rect IconRect = new Rect(0.25f, 0.25f, 0.5f, 0.5f);
+        public float RimWidth = 0.0015f, Mist, Press, Opacity = 1f;
+
+        public static UISurface Create(Transform parent, string name, Vector2 size, float radius, int queueOffset = 0)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var s = go.AddComponent<UISurface>();
+            s.Size = size;
+            s.Radius = radius;
+            if (s_Quad == null) s_Quad = ProcMesh.Quad("UIQuad", 1f, 1f);
+            go.AddComponent<MeshFilter>().sharedMesh = s_Quad;
+            s.m_Renderer = go.AddComponent<MeshRenderer>();
+            if (s_Mat == null) s_Mat = PumpkinAssets.NewMaterial("PumpkinCarving/UIPanel", "UIPanel");
+            s.m_Renderer.sharedMaterial = s_Mat;
+            s.m_Renderer.shadowCastingMode = ShadowCastingMode.Off;
+            s.m_Renderer.receiveShadows = false;
+            s.m_Renderer.sortingOrder = queueOffset;
+            s.m_Mpb = new MaterialPropertyBlock();
+            s.Apply();
+            return s;
+        }
+
+        public void Apply()
+        {
+            transform.localScale = new Vector3(Size.x + Pad * 2f, Size.y + Pad * 2f, 1f);
+            m_Mpb.Clear();
+            m_Mpb.SetVector("_Size", new Vector4(Size.x, Size.y, Pad, Radius));
+            m_Mpb.SetColor("_Top", Top);
+            m_Mpb.SetColor("_Bottom", Bottom);
+            m_Mpb.SetColor("_Rim", Rim);
+            m_Mpb.SetColor("_Glow", Glow);
+            if (Icon != null) m_Mpb.SetTexture("_Icon", Icon);
+            m_Mpb.SetColor("_IconColor", Icon != null ? IconColor : new Color(0, 0, 0, 0));
+            m_Mpb.SetVector("_IconRect", new Vector4(IconRect.x, IconRect.y, IconRect.width, IconRect.height));
+            m_Mpb.SetVector("_Params", new Vector4(RimWidth, Mist, Press, Opacity));
+            m_Renderer.SetPropertyBlock(m_Mpb);
+        }
+
+        public void SetVisible(bool v) => m_Renderer.enabled = v;
+    }
+
+    /// <summary>
+    /// Spatial button: press it with a fingertip (poke), or look/point at it and pinch/trigger.
+    /// The panel faces the user along -Z; pokes travel along +Z.
+    /// </summary>
+    public sealed class UIButton3D : MonoBehaviour, IPointerTarget
+    {
+        public UISurface Surface { get; private set; }
+        public TextMeshPro Label { get; private set; }
+        public Action OnClick;
+        public bool Toggled { get; private set; }
+        public bool Interactable = true;
+        public Color AccentTop = UITheme.ActiveTop, AccentBottom = UITheme.ActiveBottom;
+        public Color LabelColor = UITheme.Text, LabelActiveColor = UITheme.TextDark;
+        public Color IconTint = UITheme.Text;
+        public int Priority => 10;
+
+        Vector2 m_Size;
+        float m_Hover, m_HoverTarget, m_Press, m_Flash;
+        bool m_RayPressed;
+        readonly HashSet<Pointer> m_Hovering = new HashSet<Pointer>();
+        readonly Dictionary<Pointer, float> m_PokeDepth = new Dictionary<Pointer, float>();
+        Transform m_Visual;
+        float m_Cooldown;
+
+        public static UIButton3D Create(Transform parent, string name, Vector2 size, string label, Texture icon = null, float textHeight = 0.011f)
+        {
+            var go = new GameObject("Button_" + name);
+            go.transform.SetParent(parent, false);
+            var b = go.AddComponent<UIButton3D>();
+            b.m_Size = size;
+            b.m_Visual = new GameObject("Visual").transform;
+            b.m_Visual.SetParent(go.transform, false);
+            b.Surface = UISurface.Create(b.m_Visual, "Surface", size, Mathf.Min(size.x, size.y) * 0.28f, 1);
+            b.Surface.Pad = 0.01f;
+            var col = go.AddComponent<BoxCollider>();
+            col.size = new Vector3(size.x, size.y, 0.02f);
+            col.center = new Vector3(0, 0, 0.004f);
+            if (icon != null)
+            {
+                b.Surface.Icon = icon;
+                b.Surface.IconColor = UITheme.Text;
+                if (!string.IsNullOrEmpty(label))
+                {
+                    float iconH = Mathf.Min(size.y * 0.52f, size.x * 0.6f);
+                    float ih = iconH / size.y, iw = iconH / size.x;
+                    b.Surface.IconRect = new Rect(0.5f - iw / 2f, 0.92f - ih, iw, ih);
+                }
+                else
+                {
+                    float iconH = Mathf.Min(size.y, size.x) * 0.66f;
+                    b.Surface.IconRect = new Rect(0.5f - iconH / size.x / 2f, 0.5f - iconH / size.y / 2f, iconH / size.x, iconH / size.y);
+                }
+            }
+            if (!string.IsNullOrEmpty(label))
+            {
+                b.Label = UIText.Make(b.m_Visual, label, textHeight, UITheme.Text, false, TextAlignmentOptions.Center, size.x * 0.94f);
+                b.Label.transform.localPosition = new Vector3(0, icon != null ? -size.y * 0.3f : 0f, -0.0015f);
+            }
+            b.Surface.Apply();
+            return b;
+        }
+
+        public void SetToggled(bool on)
+        {
+            Toggled = on;
+            Refresh();
+        }
+
+        public void SetLabel(string s)
+        {
+            if (Label != null) Label.text = s;
+        }
+
+        public void SetIcon(Texture t)
+        {
+            Surface.Icon = t;
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            Surface.Top = Toggled ? AccentTop : UITheme.ButtonTop;
+            Surface.Bottom = Toggled ? AccentBottom : UITheme.ButtonBottom;
+            Surface.Rim = Toggled ? new Color(1f, 0.9f, 0.6f, 0.8f) : UITheme.Rim;
+            Surface.IconColor = Toggled ? (IconTint == UITheme.Text ? UITheme.TextDark : IconTint) : (Interactable ? IconTint : UITheme.TextDim);
+            if (Label != null) Label.color = Toggled ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
+            float glow = Mathf.Max(m_Hover * 0.9f, m_Flash);
+            Surface.Glow = new Color(1f, 0.55f, 0.15f, glow);
+            Surface.Press = m_Press;
+            Surface.Opacity = Interactable ? 1f : 0.55f;
+            Surface.Apply();
+        }
+
+        void Click(Pointer p)
+        {
+            if (!Interactable || m_Cooldown > 0f) return;
+            m_Cooldown = 0.25f;
+            m_Flash = 1.2f;
+            AudioDirector.Instance?.Play(Sfx.Click, transform.position, Toggled ? 0.9f : 1.05f, 0.55f);
+            if (p != null) InputHub.Instance?.Platform?.Haptic(p.IsRight, 0.25f, 0.02f);
+            OnClick?.Invoke();
+        }
+
+        /// <summary>Programmatic press (autopilot / keyboard shortcuts).</summary>
+        public void SimulateClick() => Click(null);
+
+        void Update()
+        {
+            m_Cooldown -= Time.deltaTime;
+            var hub = InputHub.Instance;
+            float poke = 0f;
+            if (hub != null && Interactable)
+            {
+                foreach (var p in hub.All)
+                {
+                    if (!p.Active || !p.HasTip) { m_PokeDepth.Remove(p); continue; }
+                    var local = transform.InverseTransformPoint(p.Tip);
+                    bool over = Mathf.Abs(local.x) < m_Size.x * 0.5f + 0.004f && Mathf.Abs(local.y) < m_Size.y * 0.5f + 0.004f;
+                    if (!over || local.z < -0.04f || local.z > 0.03f) { m_PokeDepth.Remove(p); continue; }
+                    // Track approach from the front; click when the finger pushes past the surface.
+                    if (!m_PokeDepth.TryGetValue(p, out float prev))
+                    {
+                        if (local.z < -0.004f) m_PokeDepth[p] = local.z;
+                        continue;
+                    }
+                    poke = Mathf.Max(poke, Mathf.InverseLerp(-0.012f, 0.004f, local.z));
+                    if (prev < -0.001f && local.z >= 0.0f) Click(p);
+                    m_PokeDepth[p] = local.z;
+                }
+            }
+            m_HoverTarget = m_Hovering.Count > 0 ? 1f : Mathf.Max(0f, poke > 0f ? 0.8f : 0f);
+            m_Hover = Mathf.MoveTowards(m_Hover, m_HoverTarget, Time.deltaTime * 8f);
+            float pressTarget = Mathf.Max(poke, m_RayPressed ? 1f : 0f);
+            m_Press = Mathf.MoveTowards(m_Press, pressTarget, Time.deltaTime * 12f);
+            m_Flash = Mathf.MoveTowards(m_Flash, 0f, Time.deltaTime * 3f);
+            m_Visual.localPosition = new Vector3(0, 0, m_Press * 0.004f);
+            float s = 1f + m_Hover * 0.03f - m_Press * 0.02f + m_Flash * 0.02f;
+            m_Visual.localScale = new Vector3(s, s, 1f);
+            Refresh();
+        }
+
+        public void OnHover(Pointer p, in RaycastHit hit)
+        {
+            if (m_Hovering.Add(p) && Interactable) AudioDirector.Instance?.Play(Sfx.Hover, transform.position, 1f, 0.25f);
+        }
+        public void OnHoverExit(Pointer p) => m_Hovering.Remove(p);
+        public void OnSelect(Pointer p, in RaycastHit hit) => m_RayPressed = true;
+        public void OnDrag(Pointer p) { }
+        public void OnRelease(Pointer p)
+        {
+            m_RayPressed = false;
+            if (m_Hovering.Contains(p) || (p.Hover as UIButton3D) == this) Click(p);
+        }
+
+        void OnDisable()
+        {
+            m_Hovering.Clear();
+            m_PokeDepth.Clear();
+            m_RayPressed = false;
+        }
+    }
+}

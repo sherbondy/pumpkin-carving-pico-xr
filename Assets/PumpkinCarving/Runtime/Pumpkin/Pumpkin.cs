@@ -1,0 +1,189 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PumpkinCarving
+{
+    /// <summary>
+    /// A procedurally generated pumpkin. Carvable pumpkins own a <see cref="CarveCanvas"/>;
+    /// decorative ones can share a pre-carved mask.
+    /// Hierarchy:
+    ///   Pumpkin (this)        — origin at the pumpkin's centre
+    ///     Outer / Inner        — shell meshes
+    ///     StemPivot / Stem     — re-parented onto the lid when the lid is cut free
+    ///     Candle               — sits on the floor of the cavity
+    /// </summary>
+    public sealed class Pumpkin : MonoBehaviour
+    {
+        public PumpkinShape Shape { get; private set; }
+        public CarveCanvas Canvas { get; private set; }
+        public Candle Candle { get; private set; }
+        public MeshCollider ShellCollider { get; private set; }
+        public Transform StemPivot { get; private set; }
+        public MeshRenderer OuterRenderer => m_Outer;
+        public float BottomOffset { get; private set; }
+        public bool IsCarvable => Canvas != null;
+        public bool LidRemoved { get; set; }
+        public float Variant { get; private set; }
+
+        /// <summary>Clipped by the immersive reveal (environment pumpkins).</summary>
+        public bool RevealAffected { get; set; }
+
+        /// <summary>External mask for decorative jack-o'-lanterns.</summary>
+        public Texture StaticMask { get; set; }
+
+        MeshRenderer m_Outer, m_Inner, m_Stem;
+        MaterialPropertyBlock m_Mpb;
+        Mesh m_OuterMesh, m_InnerMesh, m_StemMesh;
+        static Material s_Shell, s_Flesh, s_Stem;
+
+        static readonly int k_CarveMask = Shader.PropertyToID("_CarveMask");
+        static readonly int k_Shape = Shader.PropertyToID("_Shape");
+        static readonly int k_CandlePos = Shader.PropertyToID("_CandlePosWS");
+        static readonly int k_CandleColor = Shader.PropertyToID("_CandleColor");
+        static readonly int k_Variant = Shader.PropertyToID("_Variant");
+        static readonly int k_Reveal = Shader.PropertyToID("_RevealAffected");
+
+        public static readonly List<Pumpkin> All = new List<Pumpkin>();
+
+        public static Material ShellMaterial => s_Shell != null ? s_Shell : s_Shell = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinShell", "PumpkinShell");
+        public static Material FleshMaterial => s_Flesh != null ? s_Flesh : s_Flesh = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinFlesh", "PumpkinFlesh");
+        public static Material StemMaterial => s_Stem != null ? s_Stem : s_Stem = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinStem", "PumpkinStem");
+
+        public static Pumpkin Create(string name, PumpkinParams p, bool carvable, int detail, Transform parent = null)
+        {
+            var go = new GameObject(name);
+            if (parent != null) go.transform.SetParent(parent, false);
+            var pk = go.AddComponent<Pumpkin>();
+            pk.Build(p, carvable, detail);
+            return pk;
+        }
+
+        /// <param name="detail">0 = background, 1 = medium, 2 = hero.</param>
+        public void Build(PumpkinParams p, bool carvable, int detail)
+        {
+            Shape = new PumpkinShape(p);
+            Variant = MathUtil.Hash01(p.seed * 7 + 99) * 10f;
+            m_Mpb = new MaterialPropertyBlock();
+            int segU = detail >= 2 ? 192 : detail == 1 ? 96 : 48;
+            int segV = detail >= 2 ? 96 : detail == 1 ? 48 : 24;
+
+            m_OuterMesh = PumpkinMeshBuilder.BuildShell(Shape, segU, segV, false);
+            m_Outer = MakePart("Outer", m_OuterMesh, ShellMaterial, transform);
+            m_Outer.shadowCastingMode = ShadowCastingMode.On;
+
+            if (carvable || detail >= 1)
+            {
+                m_InnerMesh = PumpkinMeshBuilder.BuildShell(Shape, segU / 2, segV / 2, true);
+                m_Inner = MakePart("Inner", m_InnerMesh, FleshMaterial, transform);
+                m_Inner.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            StemPivot = new GameObject("StemPivot").transform;
+            StemPivot.SetParent(transform, false);
+            m_StemMesh = PumpkinMeshBuilder.BuildStem(Shape);
+            m_Stem = MakePart("Stem", m_StemMesh, StemMaterial, StemPivot);
+
+            BottomOffset = -Shape.BottomY();
+
+            if (carvable)
+            {
+                Canvas = new CarveCanvas(Shape, PumpkinAssets.FindShader("Hidden/PumpkinCarving/CarveBrush"));
+                ShellCollider = m_Outer.gameObject.AddComponent<MeshCollider>();
+                ShellCollider.sharedMesh = m_OuterMesh;
+            }
+
+            var candleGo = new GameObject("Candle");
+            candleGo.transform.SetParent(transform, false);
+            // Candle stands on the cavity floor.
+            float floorY = Shape.Evaluate(0f, 1f, Shape.Thickness).y;
+            candleGo.transform.localPosition = new Vector3(0f, floorY + 0.004f, 0f);
+            Candle = candleGo.AddComponent<Candle>();
+            Candle.Build(Shape.Rxz / 0.145f);
+
+            if (!All.Contains(this)) All.Add(this);
+            ApplyProperties();
+        }
+
+        MeshRenderer MakePart(string partName, Mesh mesh, Material mat, Transform parent)
+        {
+            var go = new GameObject(partName);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            return mr;
+        }
+
+        void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        void OnDisable() => All.Remove(this);
+
+        void LateUpdate()
+        {
+            Canvas?.Flush();
+            ApplyProperties();
+        }
+
+        public Texture CurrentMask => Canvas != null ? Canvas.Mask : StaticMask != null ? StaticMask : Texture2D.blackTexture;
+
+        public Vector3 FlameWorldPosition => Candle != null ? Candle.FlamePosition : transform.position;
+
+        /// <summary>Pushes per-pumpkin state into the shared materials.</summary>
+        public void ApplyProperties()
+        {
+            if (m_Mpb == null || Shape == null) return;
+            var flame = FlameWorldPosition;
+            float intensity = Candle != null ? Candle.Intensity : 0f;
+            m_Mpb.Clear();
+            m_Mpb.SetTexture(k_CarveMask, CurrentMask);
+            m_Mpb.SetVector(k_Shape, Shape.ShaderShape);
+            m_Mpb.SetVector(k_CandlePos, new Vector4(flame.x, flame.y, flame.z, intensity));
+            m_Mpb.SetColor(k_CandleColor, Candle != null ? Candle.LightColor : Color.black);
+            m_Mpb.SetFloat(k_Variant, Variant);
+            m_Mpb.SetFloat(k_Reveal, RevealAffected ? 1f : 0f);
+            if (m_Outer != null) m_Outer.SetPropertyBlock(m_Mpb);
+            if (m_Inner != null) m_Inner.SetPropertyBlock(m_Mpb);
+            if (m_Stem != null) m_Stem.SetPropertyBlock(m_Mpb);
+        }
+
+        // ---- Geometry queries ---------------------------------------------------------------------
+
+        public Vector3 SurfacePoint(Vector2 uv, float depth = 0f) => transform.TransformPoint(Shape.Evaluate(uv.x, uv.y, depth));
+        public Vector3 SurfaceNormal(Vector2 uv) => transform.TransformDirection(Shape.Normal(uv.x, uv.y)).normalized;
+
+        /// <summary>Ray against the outer shell. Returns the shell UV of the hit.</summary>
+        public bool Raycast(Ray ray, float maxDistance, out RaycastHit hit)
+        {
+            hit = default;
+            return ShellCollider != null && ShellCollider.Raycast(ray, out hit, maxDistance);
+        }
+
+        /// <summary>Radial penetration of a world point below the outer surface (positive = inside the skin).</summary>
+        public float Penetration(Vector3 worldPoint, out Vector2 uv)
+        {
+            var local = transform.InverseTransformPoint(worldPoint);
+            float d = Shape.RadialDepth(local, out uv);
+            return -d * transform.lossyScale.x;
+        }
+
+        /// <summary>Front-facing UV (the side of the pumpkin that faces a world position).</summary>
+        public Vector2 FacingUV(Vector3 worldPos, float v = 0.53f)
+        {
+            var local = transform.InverseTransformPoint(worldPos);
+            float phi = Mathf.Atan2(local.z, local.x);
+            if (phi < 0f) phi += MathUtil.TwoPi;
+            return new Vector2(phi / MathUtil.TwoPi, v);
+        }
+
+        void OnDestroy()
+        {
+            All.Remove(this);
+            Canvas?.Dispose();
+            ObjectUtil.SafeDestroy(m_OuterMesh);
+            ObjectUtil.SafeDestroy(m_InnerMesh);
+            ObjectUtil.SafeDestroy(m_StemMesh);
+        }
+    }
+}
