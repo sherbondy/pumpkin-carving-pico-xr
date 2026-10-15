@@ -87,22 +87,19 @@ Shader "PumpkinCarving/UIPanel"
                 float3 col = lerp(fill.rgb, _Rim.rgb, rim * _Rim.a);
                 float a = max(fill.a * inside, rim * _Rim.a);
 
-                // Icon.
-                if (_IconColor.a > 0.0)
-                {
-                    float2 iuv = (suv - _IconRect.xy) / _IconRect.zw;
-                    if (all(iuv >= 0.0) && all(iuv <= 1.0))
-                    {
-                        float4 ic = SAMPLE_TEXTURE2D(_Icon, sampler_Icon, iuv);
-                        float ia = ic.a * _IconColor.a;
-                        col = lerp(col, ic.rgb * _IconColor.rgb, ia);
-                        a = max(a, ia * inside);
-                    }
-                }
+                // Icon, composited premultiplied over the fill. Sampled outside any branch with
+                // explicit gradients: sampling inside a per-pixel branch gives garbage derivatives
+                // along the icon rect's edge, which picked a blurry mip and drew a pale outline.
+                float2 iuv = (p / size + 0.5 - _IconRect.xy) / _IconRect.zw;
+                float4 ic = SAMPLE_TEXTURE2D_GRAD(_Icon, sampler_Icon, iuv, ddx(iuv), ddy(iuv));
+                float inRect = step(0.0, iuv.x) * step(0.0, iuv.y) * step(iuv.x, 1.0) * step(iuv.y, 1.0);
+                float ia = ic.a * _IconColor.a * inRect * inside;
+                float3 pm = ic.rgb * _IconColor.rgb * ia + col * a * (1.0 - ia);
+                a = ia + a * (1.0 - ia);
 
                 // Outer glow (hover / selected).
                 float glow = _Glow.a * exp(-max(d, 0.0) / max(pad * 0.35, 1e-4)) * (1.0 - inside);
-                float3 outCol = col * a + _Glow.rgb * glow;
+                float3 outCol = pm + _Glow.rgb * glow;
                 float outA = a + glow * 0.6;
                 return half4(outCol, saturate(outA)) * _Params.w;
             }

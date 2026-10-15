@@ -36,6 +36,8 @@ Shader "PumpkinCarving/FakePassthrough"
 
             half4 frag(V i) : SV_Target
             {
+                // Like the real camera feed, the room is covered by Spooky Hollow inside the reveal ring.
+                if (_PC_Reveal.w >= 0.0) clip(distance(i.posWS, _PC_Reveal.xyz) - _PC_Reveal.w);
                 float3 n = normalize(i.nWS);
                 float3 col = i.color.rgb;
                 int pat = (int)round(i.color.a * 8.0);

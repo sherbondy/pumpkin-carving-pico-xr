@@ -1,9 +1,49 @@
 # Carve-o-Lantern
 
+<p align="center">
+  <a href="Docs/media/walkthrough.mp4"><img src="Docs/media/teaser.gif" width="720"
+    alt="Carving with the knife, auto-carving a stencil, lighting the candle, cycling flame colours and stepping into Spooky Hollow"></a>
+  <br>
+  <sub>▶ <a href="Docs/media/walkthrough.mp4"><b>Watch the full walkthrough</b></a> (82 s, 1080p MP4)</sub>
+</p>
+
 A mixed-reality pumpkin-carving studio for **PICO OS 6** (PICO XR mode, Unity 6). Carve a
 photoreal pumpkin with your fingertip, eyes + pinch, or controllers. You can also transfer a
 classic stencil and auto-carve it, then light a flickering candle inside and enjoy your
 jack-o'-lantern on your real kitchen table or out in the immersive *Spooky Hollow*.
+
+<table>
+  <tr>
+    <td width="50%"><img src="Docs/media/hero-lantern.jpg" alt="Lit jack-o'-lantern at night"><br><sub><b>Light it up.</b> A lid is cut, a candle drops in and the room turns to night.</sub></td>
+    <td width="50%"><img src="Docs/media/carve-knife.jpg" alt="Knife cutting a circle out of the pumpkin"><br><sub><b>Carve by hand.</b> Close a shape with the knife and it pops out as a real chunk.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/stencil-panel.jpg" alt="Stencils tab of the carving panel"><br><sub><b>Eight classic stencils</b> on a floating carving kit you poke, pinch or point at.</sub></td>
+    <td><img src="Docs/media/auto-carve.jpg" alt="Auto-carving a transferred stencil"><br><sub><b>Auto-Carve</b> follows the pounced dots, or trace them yourself.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/flame-colours.jpg" alt="Purple witchy flame glowing through the carved face"><br><sub><b>Five flame colours</b>, from classic amber to witchy violet.</sub></td>
+    <td><img src="Docs/media/portal.jpg" alt="Ember ring revealing Spooky Hollow around the pumpkin"><br><sub><b>Step through the portal.</b> An ember ring swaps your room for Spooky Hollow.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/spooky-hollow.jpg" alt="Jack-o'-lantern on a tree stump in a foggy graveyard"><br><sub><b>Spooky Hollow</b>: fog, fireflies, a pumpkin patch and drifting ghosts.</sub></td>
+    <td><img src="Docs/media/hollow-moon.jpg" alt="Full moon behind a bare tree"><br><sub>Look up for the moon, bats and floating candles.</sub></td>
+  </tr>
+</table>
+
+**In passthrough on the PICO Emulator (PICO OS 6).** The station finds the kitchen island by
+itself, and at night the relight darkens the room around the glowing lantern:
+
+<table>
+  <tr>
+    <td width="50%"><img src="Docs/media/mr-kitchen-day.jpg" alt="Pumpkin on the kitchen island in passthrough"></td>
+    <td width="50%"><img src="Docs/media/mr-kitchen-night.jpg" alt="Lit jack-o'-lantern on the kitchen island with the room relit for night"></td>
+  </tr>
+</table>
+
+<sub>The walkthrough and gallery are rendered in the Unity Editor, which stands in a simple
+simulated room for passthrough (see [Recording the walkthrough](#recording-the-walkthrough)).
+The kitchen frames are screen captures from the PICO Emulator.</sub>
 
 - Package: `com.pumpkincarving.carveolantern` · version 1.0.0 (code 1)
 - Unity 6000.2.6f2 · URP 17.2 · PICO Unity SDK 6.1.1 (`com.bytedance.pico.xr`) · XR Hands 1.9 · Input System
@@ -88,7 +128,22 @@ adb shell am start -n com.pumpkincarving.carveolantern/com.unity3d.player.UnityP
 ```
 
 Scenarios: `tour` (everything), `ui`, `carve`, `stencils`, `hollow`, `planes` (draws the
-detected plane outlines over passthrough to validate the spatial frame).
+detected plane outlines over passthrough to validate the spatial frame), and `film` (Editor
+only, see below).
+
+### Recording the walkthrough
+
+The `film` scenario plays a scripted tour with smooth camera moves. The game clock is locked to
+30 fps, so every frame is written to disk however long it takes to render. It also saves
+2560×1440 stills at the marquee moments. `Docs/make-media.sh` then adds the title and end cards
+and encodes the README media into `Docs/media` (needs ffmpeg and ImageMagick 7):
+
+```sh
+$U -batchmode -projectPath . -buildTarget Android \
+   -executeMethod PumpkinCarving.EditorTools.PlayModeRunner.Run \
+   -autopilot film -autopilotCapture /tmp/carve-film -autopilotQuit -logFile film.log
+Docs/make-media.sh /tmp/carve-film
+```
 
 ## Architecture
 
@@ -114,5 +169,5 @@ two OFL fonts.
 - The night relight uses an overlay layer. The VST colour-adjustment API is tried first and
   isn't supported on the emulator.
 - Anchors that jump implausibly are released, and the station stays world-locked.
-- Frame rate in the emulator depends on the environment and the host. The kitchen environment
-  ran at about 3 FPS even with the app closed, while the bedroom ran at 60.
+- Frame rate in the emulator depends on host load. The same kitchen scene has run at anywhere
+  from 3 to 60 FPS, even with the app closed, so judge performance on a headset.

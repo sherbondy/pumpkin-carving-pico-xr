@@ -68,6 +68,8 @@ namespace PumpkinCarving
             if (m_Urp != null && !Application.isEditor) m_Urp.shadowDistance = d;
         }
 
+        const float k_SupportRevealRadius = 2.5f;
+
         public void SetNight(bool night, float duration = 2.5f)
         {
             if (Night == night) return;
@@ -76,7 +78,9 @@ namespace PumpkinCarving
             {
                 m_Rig.SetMood(night ? LightingMood.RoomNight : LightingMood.Room, duration);
                 m_OverlayTarget = night ? 1f : 0f;
-                StartCoroutine(FadePassthroughNight(night, duration));
+                // Toggling again mid-fade reverses from the current level instead of fighting it.
+                if (m_NightFade != null) StopCoroutine(m_NightFade);
+                m_NightFade = StartCoroutine(FadePassthroughNight(night, duration));
                 m_Decor.Show(night && Decorations);
             }
             else
@@ -104,15 +108,25 @@ namespace PumpkinCarving
             Changed?.Invoke();
         }
 
+        Coroutine m_NightFade;
+        float m_PassthroughNight;
+
         IEnumerator FadePassthroughNight(bool night, float duration)
         {
-            float start = night ? 0f : 1f, end = night ? 1f : 0f;
+            float start = m_PassthroughNight, end = night ? 1f : 0f;
             for (float t = 0f; t < 1f; t += Time.deltaTime / Mathf.Max(0.01f, duration))
             {
-                m_Platform.SetPassthroughNight(Mathf.Lerp(start, end, MathUtil.EaseInOutCubic(t)));
+                SetPassthroughNight(Mathf.Lerp(start, end, MathUtil.EaseInOutCubic(t)));
                 yield return null;
             }
-            m_Platform.SetPassthroughNight(end);
+            SetPassthroughNight(end);
+            m_NightFade = null;
+        }
+
+        void SetPassthroughNight(float v)
+        {
+            m_PassthroughNight = v;
+            m_Platform.SetPassthroughNight(v);
         }
 
         public void SetMode(WorldMode mode)
@@ -139,7 +153,6 @@ namespace PumpkinCarving
             Night = true;
             SetShadowDistance(12f);
             m_Bench.SetShadowCatcher(false);
-            m_Bench.SetVirtualSupport(true);
             SurfaceManager.Instance?.SetReceiversVisible(false);
             m_Decor.Show(Decorations);
             AudioDirector.Instance?.Play(Sfx.Whoosh, center, 0.8f);
@@ -151,10 +164,13 @@ namespace PumpkinCarving
             {
                 // Ease-in so the ember ring starts slow near the pumpkin and then races outwards.
                 m_Rig.RevealRadius = Mathf.Lerp(0f, 140f, t * t * t);
-                m_Platform.SetPassthroughNight(Mathf.Clamp01(t * 3f));
+                // The stump replaces the real table only once the ember ring has swept past it.
+                if (m_Rig.RevealRadius > k_SupportRevealRadius) m_Bench.SetVirtualSupport(true);
+                SetPassthroughNight(Mathf.Clamp01(t * 3f));
                 yield return null;
             }
             m_Rig.RevealRadius = -1f;
+            m_Bench.SetVirtualSupport(true);
             m_Platform.SetPassthrough(false);
             Ambience();
             Transitioning = false;
@@ -173,6 +189,7 @@ namespace PumpkinCarving
             {
                 float e = 1f - t;
                 m_Rig.RevealRadius = Mathf.Lerp(0f, 140f, e * e * e);
+                if (m_Rig.RevealRadius < k_SupportRevealRadius) m_Bench.SetVirtualSupport(false);
                 yield return null;
             }
             m_Rig.RevealRadius = -1f;
@@ -185,7 +202,7 @@ namespace PumpkinCarving
             // Return to the room in whatever day/night state was chosen.
             m_Rig.SetMood(Night ? LightingMood.RoomNight : LightingMood.Room, 1.2f);
             m_OverlayTarget = Night ? 1f : 0f;
-            m_Platform.SetPassthroughNight(Night ? 1f : 0f);
+            SetPassthroughNight(Night ? 1f : 0f);
             m_Decor.Show(Night && Decorations);
             Ambience();
             Transitioning = false;

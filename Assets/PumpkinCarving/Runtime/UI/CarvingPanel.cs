@@ -31,7 +31,7 @@ namespace PumpkinCarving
         readonly List<UIButton3D> m_StencilCards = new List<UIButton3D>();
         readonly List<UIButton3D> m_FlameButtons = new List<UIButton3D>();
         GameObject m_DepthRow, m_StampRow;
-        UIButton3D m_LightButton, m_NightButton, m_MusicButton, m_RoomButton, m_HollowButton, m_DecorButton, m_PlaceButton, m_AutoButton, m_ClearButton, m_UndoButton;
+        UIButton3D m_LightButton, m_NightButton, m_WorldNightButton, m_MusicButton, m_RoomButton, m_HollowButton, m_DecorButton, m_PlaceButton, m_AutoButton, m_ClearButton, m_UndoButton;
         TextMeshPro m_Hint, m_SizeLabel, m_DepthLabel, m_StencilStatus;
         string m_HintOverride;
         float m_HintUntil;
@@ -91,17 +91,8 @@ namespace PumpkinCarving
             for (int i = 0; i < tabs.Length; i++)
             {
                 var (tab, label, icon) = tabs[i];
-                var b = UIButton3D.Create(transform, label, new Vector2(tabW, 0.028f), "   " + label, null, 0.0115f);
+                var b = UIButton3D.Create(transform, label, new Vector2(tabW, 0.028f), label, IconFactory.Get(icon), 0.011f, true);
                 b.transform.localPosition = new Vector3(-Width / 2f + 0.012f + tabW / 2f + i * (tabW + 0.006f), tabY, 0f);
-                var iconSurf = UISurface.Create(b.transform.Find("Visual"), "TabIcon", new Vector2(0.016f, 0.016f), 0.002f, 2);
-                iconSurf.Top = iconSurf.Bottom = new Color(0, 0, 0, 0);
-                iconSurf.Rim = new Color(0, 0, 0, 0);
-                iconSurf.Icon = IconFactory.Get(icon);
-                iconSurf.IconColor = UITheme.Text;
-                iconSurf.IconRect = new Rect(0f, 0f, 1f, 1f);
-                iconSurf.Pad = 0f;
-                iconSurf.Apply();
-                iconSurf.transform.localPosition = new Vector3(-tabW / 2f + 0.016f, 0f, -0.001f);
                 b.OnClick = () => ShowTab(tab);
                 m_TabButtons[tab] = b;
             }
@@ -124,7 +115,7 @@ namespace PumpkinCarving
 
         TextMeshPro SmallLabel(Transform parent, string text, float x, float y, float w = 0.06f)
         {
-            var t = UIText.Make(parent, text, 0.009f, UITheme.TextDim, false, TextAlignmentOptions.Left, w);
+            var t = UIText.Make(parent, text, 0.009f, UITheme.TextDim, false, TextAlignmentOptions.CaplineLeft, w);
             t.transform.localPosition = new Vector3(x + w / 2f, y, 0f);
             return t;
         }
@@ -156,7 +147,15 @@ namespace PumpkinCarving
                     model.transform.localRotation = Quaternion.LookRotation(new Vector3(1f, 1f, 0f).normalized, new Vector3(-1f, 1f, 0f).normalized);
                     model.transform.localScale = Vector3.one * 0.29f;
                 }
-                foreach (var r in model.GetComponentsInChildren<Renderer>()) r.sortingOrder = 3;
+                foreach (var r in model.GetComponentsInChildren<Renderer>())
+                {
+                    r.sortingOrder = 3;
+                    // The panel faces the user, often away from the key light: self-illuminate the
+                    // minis a little so they read as icons rather than silhouettes.
+                    var m = r.material;
+                    if (m.HasProperty("_BaseColor") && m.HasProperty("_Emission"))
+                        m.SetColor("_Emission", m.GetColor("_BaseColor") * 0.55f);
+                }
                 m_ToolModels.Add(model);
             }
 
@@ -202,15 +201,13 @@ namespace PumpkinCarving
             }
 
             // Spin the turntable.
-            var spinL = UIButton3D.Create(page, "SpinLeft", new Vector2(0.075f, 0.026f), "   Spin", IconFactory.Get("spinL"), 0.0095f);
-            spinL.Surface.IconRect = new Rect(0.06f, 0.15f, 0.22f, 0.7f);
+            var spinL = UIButton3D.Create(page, "SpinLeft", new Vector2(0.075f, 0.026f), "Spin", IconFactory.Get("spinL"), 0.0095f, true);
             spinL.transform.localPosition = new Vector3(-Width / 2f + 0.054f, -0.096f, 0f);
             spinL.OnClick = () => m_App.Bench.Nudge(-140f);
-            var spinR = UIButton3D.Create(page, "SpinRight", new Vector2(0.075f, 0.026f), "Spin   ", IconFactory.Get("spinR"), 0.0095f);
-            spinR.Surface.IconRect = new Rect(0.72f, 0.15f, 0.22f, 0.7f);
+            var spinR = UIButton3D.Create(page, "SpinRight", new Vector2(0.075f, 0.026f), "Spin", IconFactory.Get("spinR"), 0.0095f, true, true);
             spinR.transform.localPosition = new Vector3(-Width / 2f + 0.135f, -0.096f, 0f);
             spinR.OnClick = () => m_App.Bench.Nudge(140f);
-            var tip = UIText.Make(page, "Grab the wooden turntable to spin it", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.2f);
+            var tip = UIText.Make(page, "Grab the wooden turntable to spin it", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.CaplineLeft, 0.2f);
             tip.transform.localPosition = new Vector3(0.085f, -0.096f, 0f);
         }
 
@@ -231,17 +228,24 @@ namespace PumpkinCarving
         static Texture2D PolyIcon(Vector2[] poly, float scale)
         {
             int n = 64;
+            const int ss = 4; // 4x4 supersampling for smooth edges
             var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
             var px = new Color[n * n];
             for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
             {
-                var p = new Vector2((x + 0.5f) / n * 2f - 1f, (y + 0.5f) / n * 2f - 1f) / scale;
-                bool inside = false;
-                for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
-                    if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
-                        inside = !inside;
-                px[y * n + x] = new Color(1, 1, 1, inside ? 1f : 0f);
+                int hits = 0;
+                for (int sy = 0; sy < ss; sy++)
+                for (int sx = 0; sx < ss; sx++)
+                {
+                    var p = new Vector2((x + (sx + 0.5f) / ss) / n * 2f - 1f, (y + (sy + 0.5f) / ss) / n * 2f - 1f) / scale;
+                    bool inside = false;
+                    for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                        if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+                            inside = !inside;
+                    if (inside) hits++;
+                }
+                px[y * n + x] = new Color(1, 1, 1, hits / (float)(ss * ss));
             }
             tex.SetPixels(px);
             tex.Apply(true, true);
@@ -267,12 +271,11 @@ namespace PumpkinCarving
                 b.OnClick = () => SelectStencil(idx);
                 m_StencilCards.Add(b);
             }
-            m_AutoButton = UIButton3D.Create(page, "AutoCarve", new Vector2(0.12f, 0.03f), "    Auto-Carve!", IconFactory.Get("sparkle"), 0.011f);
-            m_AutoButton.Surface.IconRect = new Rect(0.06f, 0.15f, 0.18f, 0.7f);
-            m_AutoButton.transform.localPosition = new Vector3(-Width / 2f + 0.074f, -Height / 2f + 0.022f, 0f);
+            m_AutoButton = UIButton3D.Create(page, "AutoCarve", new Vector2(0.112f, 0.03f), "Auto-Carve!", IconFactory.Get("sparkle"), 0.011f, true);
+            m_AutoButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.056f, -Height / 2f + 0.022f, 0f);
             m_AutoButton.OnClick = () => m_App.AutoCarveCurrent();
-            m_ClearButton = UIButton3D.Create(page, "ClearPattern", new Vector2(0.08f, 0.03f), "Clear marks", null, 0.0095f);
-            m_ClearButton.transform.localPosition = new Vector3(-Width / 2f + 0.184f, -Height / 2f + 0.022f, 0f);
+            m_ClearButton = UIButton3D.Create(page, "ClearPattern", new Vector2(0.082f, 0.03f), "Clear marks", null, 0.0095f);
+            m_ClearButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.112f + 0.008f + 0.041f, -Height / 2f + 0.022f, 0f);
             m_ClearButton.OnClick = () => m_App.ClearPattern();
             m_StencilStatus = UIText.Make(page, "Pick a pattern to transfer it onto your pumpkin.", 0.0085f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.37f);
             m_StencilStatus.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.185f, -0.106f, 0f);
@@ -303,12 +306,10 @@ namespace PumpkinCarving
                 lbl.transform.localPosition = new Vector3(0.015f + i * 0.038f, -0.025f, 0f);
             }
 
-            m_NightButton = UIButton3D.Create(page, "Night", new Vector2(0.11f, 0.034f), "     Night", IconFactory.Get("moon"), 0.011f);
-            m_NightButton.Surface.IconRect = new Rect(0.08f, 0.12f, 0.24f, 0.76f);
+            m_NightButton = UIButton3D.Create(page, "Night", new Vector2(0.11f, 0.034f), "Night", IconFactory.Get("moon"), 0.011f, true);
             m_NightButton.transform.localPosition = new Vector3(-Width / 2f + 0.07f, -0.075f, 0f);
             m_NightButton.OnClick = () => m_App.ToggleNight();
-            m_MusicButton = UIButton3D.Create(page, "Music", new Vector2(0.11f, 0.034f), "     Music", IconFactory.Get("music"), 0.011f);
-            m_MusicButton.Surface.IconRect = new Rect(0.08f, 0.12f, 0.24f, 0.76f);
+            m_MusicButton = UIButton3D.Create(page, "Music", new Vector2(0.11f, 0.034f), "Music", IconFactory.Get("music"), 0.011f, true);
             m_MusicButton.transform.localPosition = new Vector3(-Width / 2f + 0.19f, -0.075f, 0f);
             m_MusicButton.OnClick = () => { var a = AudioDirector.Instance; if (a != null) { a.MusicOn = !a.MusicOn; } RefreshLight(); };
             var tip = UIText.Make(page, "Lighting it carves a lid, drops in a candle and brings on the night. Watch the shadows it throws!", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.135f);
@@ -325,30 +326,25 @@ namespace PumpkinCarving
             m_HollowButton.transform.localPosition = new Vector3(-Width / 2f + 0.28f, 0.008f, 0f);
             m_HollowButton.OnClick = () => m_App.Environment.SetMode(WorldMode.Immersive);
 
-            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(0.11f, 0.032f), "     Spooks", IconFactory.Get("bat"), 0.0105f);
-            m_DecorButton.Surface.IconRect = new Rect(0.06f, 0.12f, 0.26f, 0.76f);
-            m_DecorButton.transform.localPosition = new Vector3(-Width / 2f + 0.07f, -0.058f, 0f);
+            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(0.095f, 0.032f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
+            m_DecorButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.0475f, -0.058f, 0f);
             m_DecorButton.OnClick = () => m_App.Environment.SetDecorations(!m_App.Environment.Decorations);
-            m_PlaceButton = UIButton3D.Create(page, "Place", new Vector2(0.15f, 0.032f), "     Place on a surface", IconFactory.Get("pin"), 0.0095f);
-            m_PlaceButton.Surface.IconRect = new Rect(0.04f, 0.12f, 0.18f, 0.76f);
-            m_PlaceButton.transform.localPosition = new Vector3(-Width / 2f + 0.21f, -0.058f, 0f);
+            m_PlaceButton = UIButton3D.Create(page, "Place", new Vector2(0.167f, 0.032f), "Place on a surface", IconFactory.Get("pin"), 0.0105f, true);
+            m_PlaceButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.095f + 0.01f + 0.0835f, -0.058f, 0f);
             m_PlaceButton.OnClick = () => m_App.TogglePlacement();
-            var night = UIButton3D.Create(page, "WorldNight", new Vector2(0.09f, 0.032f), "     Night", IconFactory.Get("moon"), 0.0105f);
-            night.Surface.IconRect = new Rect(0.06f, 0.12f, 0.3f, 0.76f);
-            night.transform.localPosition = new Vector3(-Width / 2f + 0.34f, -0.058f, 0f);
-            night.OnClick = () => m_App.ToggleNight();
+            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(0.09f, 0.032f), "Night", IconFactory.Get("moon"), 0.0105f, true);
+            m_WorldNightButton.transform.localPosition = new Vector3(Width / 2f - 0.014f - 0.045f, -0.058f, 0f);
+            m_WorldNightButton.OnClick = () => m_App.ToggleNight();
             var tip = UIText.Make(page, "Place your pumpkin on a real table or the floor, relight your room for Halloween night, or step through the portal into Spooky Hollow.", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.36f);
             tip.transform.localPosition = new Vector3(-Width / 2f + 0.195f, -0.1f, 0f);
         }
 
         void BuildFooter()
         {
-            m_UndoButton = UIButton3D.Create(transform, "Undo", new Vector2(0.075f, 0.028f), "     Undo", IconFactory.Get("undo"), 0.0105f);
-            m_UndoButton.Surface.IconRect = new Rect(0.07f, 0.12f, 0.26f, 0.76f);
+            m_UndoButton = UIButton3D.Create(transform, "Undo", new Vector2(0.075f, 0.028f), "Undo", IconFactory.Get("undo"), 0.0105f, true);
             m_UndoButton.transform.localPosition = new Vector3(Width / 2f - 0.135f, -Height / 2f + 0.022f, 0f);
             m_UndoButton.OnClick = () => m_App.Undo();
-            var fresh = UIButton3D.Create(transform, "NewPumpkin", new Vector2(0.075f, 0.028f), "      New", IconFactory.Get("pumpkin"), 0.0105f);
-            fresh.Surface.IconRect = new Rect(0.07f, 0.12f, 0.26f, 0.76f);
+            var fresh = UIButton3D.Create(transform, "NewPumpkin", new Vector2(0.075f, 0.028f), "New", IconFactory.Get("pumpkin"), 0.0105f, true);
             fresh.transform.localPosition = new Vector3(Width / 2f - 0.052f, -Height / 2f + 0.022f, 0f);
             fresh.OnClick = () => m_App.NewPumpkin();
         }
@@ -437,9 +433,9 @@ namespace PumpkinCarving
             if (m_App.Auto != null && m_App.Auto.Running)
             {
                 m_AutoButton.Interactable = true;
-                m_AutoButton.SetLabel("    Finish now");
+                m_AutoButton.SetLabel("Finish now");
             }
-            else m_AutoButton.SetLabel("    Auto-Carve!");
+            else m_AutoButton.SetLabel("Auto-Carve!");
         }
 
         void RefreshLight()
@@ -460,6 +456,7 @@ namespace PumpkinCarving
             m_RoomButton.SetToggled(env.Mode == WorldMode.Passthrough);
             m_HollowButton.SetToggled(env.Mode == WorldMode.Immersive);
             m_DecorButton.SetToggled(env.Decorations);
+            m_WorldNightButton.SetToggled(env.Night);
             m_PlaceButton.SetToggled(m_App.Placement != null && m_App.Placement.Active);
         }
 
@@ -537,5 +534,6 @@ namespace PumpkinCarving
         public UIButton3D ToolButton(CarveTool t) => m_ToolButtons[(int)t];
         public UIButton3D LightButton => m_LightButton;
         public UIButton3D AutoButton => m_AutoButton;
+        public UIButton3D WorldNightButton => m_WorldNightButton;
     }
 }

@@ -301,12 +301,20 @@ namespace PumpkinCarving
         Transform m_Visual;
         float m_Cooldown;
 
-        public static UIButton3D Create(Transform parent, string name, Vector2 size, string label, Texture icon = null, float textHeight = 0.011f)
+        /// <param name="inlineIcon">
+        /// Icon to the left of the label, the pair centred in the button (otherwise the icon sits
+        /// above the label, or fills the button when there is no label).
+        /// </param>
+        public static UIButton3D Create(Transform parent, string name, Vector2 size, string label, Texture icon = null,
+            float textHeight = 0.011f, bool inlineIcon = false, bool iconRight = false)
         {
             var go = new GameObject("Button_" + name);
             go.transform.SetParent(parent, false);
             var b = go.AddComponent<UIButton3D>();
             b.m_Size = size;
+            b.m_TextHeight = textHeight;
+            b.m_Inline = inlineIcon && icon != null && !string.IsNullOrEmpty(label);
+            b.m_IconRight = iconRight;
             b.m_Visual = new GameObject("Visual").transform;
             b.m_Visual.SetParent(go.transform, false);
             b.Surface = UISurface.Create(b.m_Visual, "Surface", size, Mathf.Min(size.x, size.y) * 0.28f, 1);
@@ -318,25 +326,68 @@ namespace PumpkinCarving
             {
                 b.Surface.Icon = icon;
                 b.Surface.IconColor = UITheme.Text;
-                if (!string.IsNullOrEmpty(label))
-                {
-                    float iconH = Mathf.Min(size.y * 0.52f, size.x * 0.6f);
-                    float ih = iconH / size.y, iw = iconH / size.x;
-                    b.Surface.IconRect = new Rect(0.5f - iw / 2f, 0.92f - ih, iw, ih);
-                }
-                else
-                {
-                    float iconH = Mathf.Min(size.y, size.x) * 0.66f;
-                    b.Surface.IconRect = new Rect(0.5f - iconH / size.x / 2f, 0.5f - iconH / size.y / 2f, iconH / size.x, iconH / size.y);
-                }
             }
             if (!string.IsNullOrEmpty(label))
             {
-                b.Label = UIText.Make(b.m_Visual, label, textHeight, UITheme.Text, false, TextAlignmentOptions.Center, size.x * 0.94f);
-                b.Label.transform.localPosition = new Vector3(0, icon != null ? -size.y * 0.3f : 0f, -0.0015f);
+                b.Label = UIText.Make(b.m_Visual, label, textHeight, UITheme.Text, false, TextAlignmentOptions.Capline, size.x * 0.94f);
+                b.m_FontSize = b.Label.fontSize;
             }
+            b.Layout();
             b.Surface.Apply();
             return b;
+        }
+
+        float m_TextHeight, m_FontSize;
+        bool m_Inline, m_IconRight;
+
+        /// <summary>Positions icon and label. Labels are centred on their cap height, so they sit in the
+        /// optical middle regardless of descenders.</summary>
+        void Layout()
+        {
+            var icon = Surface.Icon;
+            var size = m_Size;
+            if (Label == null)
+            {
+                if (icon == null) return;
+                float s = Mathf.Min(size.y, size.x) * 0.66f;
+                Surface.IconRect = new Rect(0.5f - s / size.x / 2f, 0.5f - s / size.y / 2f, s / size.x, s / size.y);
+                return;
+            }
+            float capH = m_TextHeight * 0.96f;
+            if (m_Inline)
+            {
+                float iconS = Mathf.Min(size.y * 0.64f, size.x * 0.3f);
+                float gap = size.y * 0.18f;
+                float avail = size.x - size.y * 0.36f - iconS - gap;
+                Label.enableWordWrapping = false;
+                Label.fontSize = m_FontSize;
+                float textW = Label.GetPreferredValues(Label.text).x;
+                if (textW > avail)
+                {
+                    Label.fontSize = m_FontSize * avail / textW;
+                    textW = avail;
+                }
+                float x0 = -(iconS + gap + textW) / 2f;
+                float iconX = m_IconRight ? -x0 - iconS : x0;
+                float textX = m_IconRight ? x0 + textW / 2f : x0 + iconS + gap + textW / 2f;
+                Surface.IconRect = new Rect(iconX / size.x + 0.5f, 0.5f - iconS / 2f / size.y, iconS / size.x, iconS / size.y);
+                Label.alignment = TextAlignmentOptions.Capline;
+                Label.rectTransform.sizeDelta = new Vector2(textW + 0.004f, size.y);
+                Label.transform.localPosition = new Vector3(textX, 0f, -0.0015f);
+            }
+            else if (icon != null)
+            {
+                // Icon above the label; centre the pair vertically.
+                float iconH = Mathf.Min(size.y * 0.5f, size.x * 0.6f);
+                float gap = size.y * 0.1f;
+                float top = (iconH + gap + capH) / 2f;
+                Surface.IconRect = new Rect(0.5f - iconH / size.x / 2f, 0.5f + (top - iconH) / size.y, iconH / size.x, iconH / size.y);
+                Label.transform.localPosition = new Vector3(0f, top - iconH - gap - capH / 2f, -0.0015f);
+            }
+            else
+            {
+                Label.transform.localPosition = new Vector3(0f, 0f, -0.0015f);
+            }
         }
 
         public void SetToggled(bool on)
@@ -347,7 +398,9 @@ namespace PumpkinCarving
 
         public void SetLabel(string s)
         {
-            if (Label != null) Label.text = s;
+            if (Label == null || Label.text == s) return;
+            Label.text = s;
+            if (m_Inline) Layout();
         }
 
         public void SetIcon(Texture t)

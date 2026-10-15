@@ -86,6 +86,8 @@ namespace PumpkinCarving
                 case "carve": yield return CarveTour(); break;
                 case "hollow": yield return HollowTour(); break;
                 case "stencils": yield return StencilGallery(); break;
+                case "film": yield return Film(); break;
+                case "lit": yield return StencilTour(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -260,7 +262,228 @@ namespace PumpkinCarving
                 yield return Wait(0.2f);
                 yield return Shot("ui_" + tab.ToString().ToLowerInvariant());
             }
+            // The World tab's Night toggle must reflect the state after each full transition.
+            m_App.Panel.WorldNightButton.SimulateClick();
+            yield return Wait(3.2f);
+            Debug.Log($"[AutoPilot] night after toggle on: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
+            yield return Shot("ui_world_night_on");
+            m_App.Panel.WorldNightButton.SimulateClick();
+            yield return Wait(3.2f);
+            Debug.Log($"[AutoPilot] night after toggle off: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
+            yield return Shot("ui_world_night_off");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+        }
+
+        // ---- Film: the README walkthrough video (editor only) -----------------------------------------
+        //   -autopilot film -autopilotCapture <dir>  →  <dir>/frames/frame_#####.jpg (30 fps) + <dir>/stills/*.png
+
+        FrameRecorder m_Recorder;
+        Coroutine m_CamMove;
+
+        IEnumerator Film()
+        {
+            if (m_Rig == null || string.IsNullOrEmpty(m_Spec.CaptureDir))
+            {
+                Debug.LogWarning("[AutoPilot] film needs the editor and -autopilotCapture");
+                yield break;
+            }
+            m_Recorder = gameObject.AddComponent<FrameRecorder>();
+            var bench = m_App.Bench;
+            bench.SpinTo(0f);
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+            Pose(Wide());
+            yield return null;
+            m_Recorder.Begin(m_App.Head, Path.Combine(m_Spec.CaptureDir, "frames"), 30);
+
+            // 1. Establishing: glide in to the carving station.
+            MoveTo(Overview(), 4f);
+            yield return Wait(4.3f);
+
+            // 2. Freehand carving with each tool while the camera drifts around the front.
+            Pose(Front(0.62f, 0.2f, -18f));
+            var pk = bench.Pumpkin;
+            var center = m_App.FrontUV();
+            Orbit(0.62f, 0.5f, 0.2f, 0.14f, -18f, 10f, 10.5f);
+            m_App.Carving.SelectTool(CarveTool.Knife);
+            var circle = new List<Vector2>();
+            for (int i = 0; i <= 48; i++)
+            {
+                float a = i / 48f * MathUtil.TwoPi;
+                circle.Add(pk.Shape.DesignToUV(new Vector2(-0.055f + Mathf.Cos(a) * 0.024f, 0.03f + Mathf.Sin(a) * 0.024f), center));
+            }
+            yield return Stroke(circle, 2.0f);
+            yield return Wait(0.9f);
+            Still("02_knife_pop");
+            yield return Wait(0.4f);
+            m_App.Carving.SelectTool(CarveTool.Gouge);
+            var zig = new List<Vector2>();
+            for (int i = 0; i <= 40; i++)
+            {
+                float t = i / 40f;
+                zig.Add(pk.Shape.DesignToUV(new Vector2(0.02f + t * 0.06f, 0.045f + Mathf.Sin(t * 12f) * 0.012f), center));
+            }
+            yield return Stroke(zig, 1.4f);
+            m_App.Carving.SelectTool(CarveTool.Etcher);
+            var spiral = new List<Vector2>();
+            for (int i = 0; i <= 80; i++)
+            {
+                float t = i / 80f;
+                float a = t * 4f * Mathf.PI;
+                spiral.Add(pk.Shape.DesignToUV(new Vector2(0.05f + Mathf.Cos(a) * 0.028f * t, -0.03f + Mathf.Sin(a) * 0.028f * t), center));
+            }
+            yield return Stroke(spiral, 1.6f);
+            m_App.Carving.SelectTool(CarveTool.Drill);
+            for (int i = 0; i < 3; i++)
+                yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.07f + i * 0.022f, -0.045f), center));
+            m_App.Carving.SelectTool(CarveTool.Stamp);
+            m_App.Carving.SelectStamp(StampShape.Star);
+            yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.01f, -0.035f), center));
+            m_App.Carving.SelectStamp(StampShape.Bat);
+            yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.005f, 0.075f), center));
+            m_App.Carving.SelectTool(CarveTool.Knife);
+            // Put the tool down so it doesn't hover in the pumpkin for the rest of the film.
+            m_Pointer.Select = false;
+            m_Pointer.Active = false;
+            m_App.Input.Scripted = null;
+            yield return Wait(0.6f);
+            // Give the turntable a flick to show the work off.
+            MoveTo(Front(0.78f, 0.28f, 0f), 1.4f);
+            bench.Nudge(240f);
+            yield return Wait(2.6f);
+
+            // 3. Stencils: a fresh pumpkin, pick a classic pattern on the panel.
+            MoveTo(Overview(), 1.2f);
+            yield return Wait(0.6f);
+            m_App.NewPumpkin();
+            bench.SpinTo(0f);
+            yield return Wait(1.0f);
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Stencils);
+            MoveTo(PanelView(0.4f), 1.3f);
+            yield return Wait(1.6f);
+            m_App.Panel.StencilCards[0].SimulateClick();
+            yield return Wait(0.4f);
+            Still("05_panel_stencils");
+            yield return Wait(0.5f);
+            MoveTo(Front(0.55f, 0.17f, -12f), 1.4f);
+            yield return Wait(1.6f);
+
+            // 4. Auto-Carve, orbiting slowly as the pieces pop out.
+            Orbit(0.55f, 0.6f, 0.17f, 0.2f, -12f, 22f, 8.5f);
+            m_App.Panel.AutoButton.SimulateClick();
+            yield return Wait(3.4f);
+            Still("06_autocarve");
+            float guard = 0f;
+            while (m_App.Auto.Running && guard < 15f) { guard += Time.deltaTime; yield return null; }
+            yield return Wait(1.2f);
+
+            // 5. Light it up: lid, candle, nightfall.
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Light);
+            MoveTo(Front(0.95f, 0.34f, 18f), 1.2f);
+            yield return Wait(1.3f);
+            m_App.Panel.LightButton.SimulateClick();
+            Orbit(0.95f, 0.62f, 0.34f, 0.14f, 18f, 4f, 6.5f);
+            guard = 0f;
+            while (bench.Busy && guard < 15f) { guard += Time.deltaTime; yield return null; }
+            yield return Wait(1.2f);
+            Still("01_hero_lantern");
+
+            // 6. Flame colours while it spins.
+            MoveTo(Front(0.5f, 0.1f, 0f), 1.0f);
+            yield return Wait(1.1f);
+            foreach (var style in new[] { FlameStyle.Ghostly, FlameStyle.Witchy, FlameStyle.Bloodmoon, FlameStyle.Classic })
+            {
+                m_App.SetFlameStyle(style);
+                yield return Wait(1.3f);
+                if (style == FlameStyle.Witchy) Still("08_flame_witchy");
+            }
+            bench.Nudge(150f);
+            yield return Wait(1.6f);
+
+            // 7. The relit room: projected face, floating candles, ghosts and bats.
+            MoveTo(Wide(), 2.6f);
+            yield return Wait(3.2f);
+            Still("07_night_room");
+
+            // 8. Step through the portal into Spooky Hollow.
+            m_App.Panel.ShowTab(CarvingPanel.Tab.World);
+            MoveTo(Front(1.3f, 0.5f, 10f), 1.5f);
+            yield return Wait(1.6f);
+            m_App.Environment.SetMode(WorldMode.Immersive);
+            Orbit(1.3f, 1.65f, 0.5f, 0.62f, 10f, 0f, 4.5f);
+            yield return Wait(1.9f);
+            Still("09_portal");
+            yield return Wait(2.8f);
+
+            m_App.Panel.gameObject.SetActive(false); // it would chase the orbiting camera
+            Orbit(1.0f, 0.85f, 0.34f, 0.26f, 0f, 150f, 8f);
+            yield return Wait(4.2f);
+            Still("10_hollow");
+            yield return Wait(4.0f);
+            var c = bench.PumpkinCenter;
+            var skyPos = c + m_Front * 0.6f + Vector3.up * 0.4f;
+            MoveTo(new Pose(skyPos, Quaternion.LookRotation(new Vector3(-0.2f, 0.45f, 0f) + -m_Front)), 2.5f);
+            yield return Wait(3.0f);
+            Still("11_hollow_sky");
+
+            // 9. Home again.
+            m_App.Panel.gameObject.SetActive(true);
+            MoveTo(Front(1.2f, 0.45f), 1.5f);
+            yield return Wait(1.6f);
+            m_App.Environment.SetMode(WorldMode.Passthrough);
+            yield return Wait(3.0f);
+            m_App.Environment.SetNight(false, 1.5f);
+            MoveTo(Overview(), 2.5f);
+            yield return Wait(3.0f);
+            m_Recorder.End();
+            Debug.Log($"[AutoPilot] film frames={m_Recorder.Frames}");
+        }
+
+        void Still(string name) =>
+            m_Recorder?.Still(Path.Combine(m_Spec.CaptureDir, "stills", name + ".png"), 2560, 1440);
+
+        Pose PanelView(float dist)
+        {
+            var pt = m_App.Panel.transform;
+            var pos = pt.position - pt.forward * dist;
+            return new Pose(pos, Quaternion.LookRotation(pt.position - pos, Vector3.up));
+        }
+
+        void CamPath(Func<float, Pose> path, float seconds)
+        {
+            if (m_CamMove != null) StopCoroutine(m_CamMove);
+            m_CamMove = StartCoroutine(RunCamPath(path, seconds));
+        }
+
+        IEnumerator RunCamPath(Func<float, Pose> path, float seconds)
+        {
+            for (float t = 0f; t < seconds; t += Time.deltaTime)
+            {
+                Pose(path(t / seconds));
+                yield return null;
+            }
+            Pose(path(1f));
+            m_CamMove = null;
+        }
+
+        void MoveTo(Pose to, float seconds)
+        {
+            var head = m_App.Head.transform;
+            var from = new Pose(head.position, head.rotation);
+            CamPath(t =>
+            {
+                float e = MathUtil.EaseInOutCubic(t);
+                return new Pose(Vector3.Lerp(from.position, to.position, e), Quaternion.Slerp(from.rotation, to.rotation, e));
+            }, seconds);
+        }
+
+        /// <summary>Drift around the pumpkin, always looking at it (yaw in degrees from the front).</summary>
+        void Orbit(float dist0, float dist1, float h0, float h1, float yaw0, float yaw1, float seconds)
+        {
+            CamPath(t =>
+            {
+                float e = Mathf.SmoothStep(0f, 1f, t);
+                return Front(Mathf.Lerp(dist0, dist1, e), Mathf.Lerp(h0, h1, e), Mathf.Lerp(yaw0, yaw1, e));
+            }, seconds);
         }
 
         /// <summary>Draws every detected plane outline over the passthrough to validate MR frames.</summary>
