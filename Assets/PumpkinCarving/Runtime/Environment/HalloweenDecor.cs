@@ -181,18 +181,9 @@ namespace PumpkinCarving
                 else r = Mathf.Lerp(0.2f, 0.13f, Mathf.Pow(t / 0.72f, 0.7f));
                 return new Vector2(Mathf.Max(r, 0.0005f), y);
             }
-            return ProcMesh.Lathe("GhostSheet", Profile, 64, 40, (u, v) =>
-            {
-                // Eyes and an "O" mouth on the front (u = 0.75 faces -Z).
-                float du = (u - 0.75f) * MathUtil.TwoPi * 0.13f;
-                float eye = Mathf.Min(EllipseD(du - 0.035f, v - 0.80f, 0.017f, 0.035f), EllipseD(du + 0.035f, v - 0.80f, 0.017f, 0.035f));
-                float mouth = EllipseD(du, v - 0.66f, 0.022f, 0.04f);
-                float face = Mathf.Min(eye, mouth) < 1f ? 1f : 0f;
-                return new Color(1f, 1f, 1f, face);
-            });
+            // The face is drawn per pixel in the Ghost shader from the UVs.
+            return ProcMesh.Lathe("GhostSheet", Profile, 64, 40);
         }
-
-        static float EllipseD(float x, float y, float rx, float ry) => (x * x) / (rx * rx) + (y * y) / (ry * ry);
 
         void BuildSpider(Material dark)
         {

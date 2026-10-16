@@ -1,6 +1,6 @@
 // Friendly sheet ghost: translucent milky body with a glowing fresnel rim, a rippling hem
-// (vertex animation) and dark eyes/mouth from vertex colour alpha.
-// Mesh: uv.y = 0 at the hem, 1 at the top of the head; vertex colour a = 1 for eye/mouth patches.
+// (vertex animation) and dark eyes/mouth drawn per pixel from the UVs.
+// Mesh: lathe with uv.x = angle (0.75 faces -Z, the front), uv.y = 0 at the hem, 1 at the crown.
 Shader "PumpkinCarving/Ghost"
 {
     Properties
@@ -57,6 +57,18 @@ Shader "PumpkinCarving/Ghost"
                 return o;
             }
 
+            // Two oval eyes and an "O" mouth on the front, anti-aliased in screen space.
+            float GhostFace(float2 uv)
+            {
+                float du = (uv.x - 0.75) * 6.2831853 * 0.13; // arc length around the head (m)
+                float2 e1 = float2(du - 0.035, uv.y - 0.80) / float2(0.017, 0.035);
+                float2 e2 = float2(du + 0.035, uv.y - 0.80) / float2(0.017, 0.035);
+                float2 m = float2(du, uv.y - 0.66) / float2(0.022, 0.04);
+                float r = sqrt(min(min(dot(e1, e1), dot(e2, e2)), dot(m, m)));
+                float w = max(fwidth(r), 1e-4);
+                return 1.0 - smoothstep(1.0 - w, 1.0 + w, r);
+            }
+
             half4 frag(V i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -70,7 +82,7 @@ Shader "PumpkinCarving/Ghost"
                 float a = _Color.a * (0.45 + 0.9 * fres) * smoothstep(0.0, 0.25, i.uv.y);
                 float3 col = body * 0.8 + _RimColor.rgb * fres * 1.1;
                 // Eyes and mouth: solid dark.
-                float face = i.color.a;
+                float face = GhostFace(i.uv);
                 col = lerp(col, float3(0.02, 0.01, 0.03), face);
                 a = lerp(a, 0.95, face);
                 return half4(PC_Tonemap(col) * a, a);

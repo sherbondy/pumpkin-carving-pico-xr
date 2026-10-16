@@ -316,9 +316,11 @@ namespace PumpkinCarving
 
         void UpdatePlaceHandle()
         {
-            // Hidden while placing (the station itself follows your aim then) and in Spooky Hollow,
-            // where real surfaces are out of sight.
-            bool show = !Placement.Active && !Bench.Busy && Environment.Mode == WorldMode.Passthrough && !Environment.Transitioning;
+            // Hidden while placing (the station itself follows your aim then), in Spooky Hollow (real
+            // surfaces are out of sight) and while the lantern is lit, so nothing glows under it.
+            // World → Place on a real surface stays available throughout.
+            bool lit = Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit;
+            bool show = !Placement.Active && !Bench.Busy && !lit && Environment.Mode == WorldMode.Passthrough && !Environment.Transitioning;
             if (PlaceHandle.gameObject.activeSelf != show) PlaceHandle.gameObject.SetActive(show);
             if (!show) return;
             var pose = Bench.FrontHandlePose;

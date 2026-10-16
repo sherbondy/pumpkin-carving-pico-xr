@@ -101,16 +101,23 @@ namespace PumpkinCarving
         }
 
         /// <summary>Lathe (surface of revolution) from a profile r(t), y(t), t in [0,1].</summary>
+        /// <summary>
+        /// Surface of revolution around Y. The profile (radius, height) runs from the bottom up, e.g.
+        /// bottom centre → rim → top centre for a closed disc; faces and normals point outwards.
+        /// </summary>
         public static Mesh Lathe(string name, Func<float, Vector2> profile, int segments, int rings,
             Func<float, float, Color> color = null, Func<float, float, float> radialScale = null)
         {
+            // With u = angle and v = profile, du × dv points into the solid for an upward profile, so
+            // flip winding and normals; otherwise the top cap is culled and you see the bottom cap's
+            // inside, coplanar with whatever the object stands on (z-fighting).
             return Parametric(name, (u, v) =>
             {
                 var p = profile(v);
                 float a = u * MathUtil.TwoPi;
                 float r = p.x * (radialScale?.Invoke(u, v) ?? 1f);
                 return new Vector3(Mathf.Cos(a) * r, p.y, Mathf.Sin(a) * r);
-            }, segments, rings, true, false, color);
+            }, segments, rings, true, true, color);
         }
 
         /// <summary>A tube along a polyline with per-point radius. Ends are capped.</summary>

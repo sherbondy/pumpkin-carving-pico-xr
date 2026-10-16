@@ -89,6 +89,8 @@ namespace PumpkinCarving
                 case "film": yield return Film(); break;
                 case "lit": yield return StencilTour(); break;
                 case "probe": yield return Probe(); break;
+                case "zfight": yield return ZFightCheck(); break;
+                case "lathes": yield return LatheCheck(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -273,6 +275,62 @@ namespace PumpkinCarving
             Debug.Log($"[AutoPilot] night after toggle off: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
             yield return Shot("ui_world_night_off");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+        }
+
+        /// <summary>Close-ups of where the turntable meets its support, toggling one suspect per shot.</summary>
+        IEnumerator ZFightCheck()
+        {
+            var bench = m_App.Bench;
+            var disc = bench.Turntable.Find("Disc").GetComponent<MeshRenderer>();
+            var room = GameObject.Find("SimulatedPassthroughRoom");
+            MeshRenderer tableTop = null;
+            if (room != null)
+                foreach (var r in room.GetComponentsInChildren<MeshRenderer>())
+                    if (r.name == "TableTop") tableTop = r;
+            var sun = RenderSettings.sun;
+            var catcher = bench.transform.Find("ShadowCatcher");
+            Debug.Log($"[ZFight] disc queue={disc.sharedMaterial.renderQueue} table queue={(tableTop != null ? tableTop.sharedMaterial.renderQueue : -1)} sunShadows={sun?.shadows} camDepthMode={m_App.Head.depthTextureMode}");
+            Pose(Front(0.42f, 0.16f, 20f));
+            yield return Wait(1.0f);
+            yield return Shot("zf_0_base");
+            float pattern = disc.sharedMaterial.GetFloat("_Pattern");
+            disc.sharedMaterial.SetFloat("_Pattern", 0f);
+            yield return Wait(0.2f);
+            yield return Shot("zf_1_no_pattern");
+            disc.sharedMaterial.SetFloat("_Pattern", pattern);
+            var shadows = sun != null ? sun.shadows : LightShadows.None;
+            if (sun != null) sun.shadows = LightShadows.None;
+            yield return Wait(0.2f);
+            yield return Shot("zf_2_no_sun_shadow");
+            if (sun != null) sun.shadows = shadows;
+            if (tableTop != null) tableTop.enabled = false;
+            yield return Wait(0.2f);
+            yield return Shot("zf_3_no_tabletop");
+            if (tableTop != null) tableTop.enabled = true;
+            if (catcher != null) catcher.gameObject.SetActive(false);
+            yield return Wait(0.2f);
+            yield return Shot("zf_4_no_catcher");
+            if (catcher != null) catcher.gameObject.SetActive(true);
+            bench.transform.position += Vector3.up * 0.01f;
+            yield return Wait(0.2f);
+            yield return Shot("zf_5_lift_1cm");
+        }
+
+        /// <summary>Close-ups of the other lathe-built props (ghost sheets, floating candles) at night.</summary>
+        IEnumerator LatheCheck()
+        {
+            m_App.Environment.SetNight(true, 0.1f);
+            yield return Wait(2.5f);
+            foreach (var name in new[] { "Ghost", "FloatingCandle" })
+            {
+                var t = GameObject.Find(name)?.transform;
+                if (t == null) { Debug.LogWarning("[LatheCheck] missing " + name); continue; }
+                // Ghost faces are on -Z; candles are round, any side will do.
+                var pos = t.position - t.forward * (name == "Ghost" ? 0.75f : 0.35f) + Vector3.up * 0.05f;
+                Pose(new Pose(pos, Quaternion.LookRotation(t.position - pos)));
+                yield return null;
+                yield return Shot("lathe_" + name.ToLowerInvariant());
+            }
         }
 
         /// <summary>Logs every input channel twice a second (drive the emulator's eye/hand input meanwhile).</summary>

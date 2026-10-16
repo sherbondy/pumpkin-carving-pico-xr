@@ -139,8 +139,9 @@ adb shell am start -n com.pumpkincarving.carveolantern/com.unity3d.player.UnityP
 Scenarios: `tour` (everything), `ui`, `carve`, `stencils`, `lit` (stencil, auto-carve and
 light-up only), `hollow`, `planes` (draws the detected plane outlines over passthrough to
 validate the spatial frame), `probe` (logs every input channel twice a second for 15 minutes
-while you use the app normally; `adb logcat | grep Probe`), and `film` (Editor only, see
-below).
+while you use the app normally; `adb logcat | grep Probe`), `zfight` and `lathes` (Editor
+close-ups of the turntable on its support and of the lathe-built props, for rendering
+regressions), and `film` (Editor only, see below).
 
 ### Recording the walkthrough
 

@@ -117,7 +117,8 @@ namespace PumpkinCarving
             ring.AddComponent<MeshFilter>().sharedMesh = ProcMesh.Lathe("Ring", t =>
             {
                 float a = t * MathUtil.TwoPi;
-                return new Vector2(TurntableRadius + 0.0025f + Mathf.Cos(a) * 0.0028f, TurntableHeight * 0.5f + Mathf.Sin(a) * 0.0028f);
+                // Sits just clear of the disc wall: a grazing overlap would flicker like z-fighting.
+                return new Vector2(TurntableRadius + 0.0032f + Mathf.Cos(a) * 0.0028f, TurntableHeight * 0.5f + Mathf.Sin(a) * 0.0028f);
             }, 64, 10);
             ring.AddComponent<MeshRenderer>().sharedMaterial = brass;
         }
