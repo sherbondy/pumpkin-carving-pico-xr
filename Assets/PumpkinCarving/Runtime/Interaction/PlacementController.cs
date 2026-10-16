@@ -123,7 +123,9 @@ namespace PumpkinCarving
                 m_Reticle.gameObject.SetActive(false);
             }
 
-            bool confirm = p != null && p.SelectDown && Time.time - m_StartTime > 0.4f;
+            // A pinch on a panel button (e.g. "Cancel") is for the button, not a drop point.
+            bool overUI = p != null && (p.Hover is UIButton3D || p.Captured is UIButton3D);
+            bool confirm = p != null && p.SelectDown && !overUI && Time.time - m_StartTime > 0.4f;
             if (confirm && m_HasTarget)
             {
                 m_Bench.PlaceAt(m_TargetPos, m_TargetRot, m_TargetPedestal, m_TargetReal, true);

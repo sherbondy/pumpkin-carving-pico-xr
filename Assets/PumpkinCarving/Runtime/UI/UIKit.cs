@@ -289,6 +289,10 @@ namespace PumpkinCarving
         public bool Toggled { get; private set; }
         public bool Interactable = true;
         public Color AccentTop = UITheme.ActiveTop, AccentBottom = UITheme.ActiveBottom;
+        /// <summary>Resting fill; a primary call to action uses the accent colours even when not toggled.</summary>
+        public Color BaseTop = UITheme.ButtonTop, BaseBottom = UITheme.ButtonBottom;
+        /// <summary>Breathing outer glow that draws the eye to a button (0 = off).</summary>
+        public float Pulse;
         public Color LabelColor = UITheme.Text, LabelActiveColor = UITheme.TextDark;
         public Color IconTint = UITheme.Text;
         public int Priority => 10;
@@ -411,12 +415,13 @@ namespace PumpkinCarving
 
         void Refresh()
         {
-            Surface.Top = Toggled ? AccentTop : UITheme.ButtonTop;
-            Surface.Bottom = Toggled ? AccentBottom : UITheme.ButtonBottom;
+            Surface.Top = Toggled ? AccentTop : BaseTop;
+            Surface.Bottom = Toggled ? AccentBottom : BaseBottom;
             Surface.Rim = Toggled ? new Color(1f, 0.9f, 0.6f, 0.8f) : UITheme.Rim;
             Surface.IconColor = Toggled ? (IconTint == UITheme.Text ? UITheme.TextDark : IconTint) : (Interactable ? IconTint : UITheme.TextDim);
             if (Label != null) Label.color = Toggled ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
-            float glow = Mathf.Max(m_Hover * 0.9f, m_Flash);
+            float breath = Pulse > 0f && Interactable ? Pulse * (0.55f + 0.45f * Mathf.Sin(Time.time * 3.2f)) : 0f;
+            float glow = Mathf.Max(Mathf.Max(m_Hover * 0.9f, m_Flash), breath);
             Surface.Glow = new Color(1f, 0.55f, 0.15f, glow);
             Surface.Press = m_Press;
             Surface.Opacity = Interactable ? 1f : 0.55f;

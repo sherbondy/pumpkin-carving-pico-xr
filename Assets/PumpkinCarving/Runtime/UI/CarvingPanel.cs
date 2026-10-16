@@ -319,24 +319,43 @@ namespace PumpkinCarving
         void BuildWorldPage()
         {
             var page = Page(Tab.World).transform;
-            m_RoomButton = UIButton3D.Create(page, "Room", new Vector2(0.17f, 0.06f), "Your Room", IconFactory.Get("eye"), 0.012f);
-            m_RoomButton.transform.localPosition = new Vector3(-Width / 2f + 0.1f, 0.008f, 0f);
+            float inner = Width - 0.028f, half = (inner - 0.006f) / 2f;
+            float left = -Width / 2f + 0.014f;
+
+            // The main call to action: move the station onto a real table or the floor.
+            m_PlaceButton = UIButton3D.Create(page, "Place", new Vector2(inner, 0.042f), "Place on a real surface", IconFactory.Get("pin"), 0.0135f, true);
+            m_PlaceButton.transform.localPosition = new Vector3(0f, 0.03f, 0f);
+            StylePrimary(m_PlaceButton);
+            m_PlaceButton.OnClick = () => m_App.TogglePlacement();
+
+            m_RoomButton = UIButton3D.Create(page, "Room", new Vector2(half, 0.05f), "Your Room", IconFactory.Get("eye"), 0.012f);
+            m_RoomButton.transform.localPosition = new Vector3(left + half / 2f, -0.031f, 0f);
             m_RoomButton.OnClick = () => m_App.Environment.SetMode(WorldMode.Passthrough);
-            m_HollowButton = UIButton3D.Create(page, "Hollow", new Vector2(0.17f, 0.06f), "Spooky Hollow", IconFactory.Get("portal"), 0.012f);
-            m_HollowButton.transform.localPosition = new Vector3(-Width / 2f + 0.28f, 0.008f, 0f);
+            m_HollowButton = UIButton3D.Create(page, "Hollow", new Vector2(half, 0.05f), "Spooky Hollow", IconFactory.Get("portal"), 0.012f);
+            m_HollowButton.transform.localPosition = new Vector3(-left - half / 2f, -0.031f, 0f);
             m_HollowButton.OnClick = () => m_App.Environment.SetMode(WorldMode.Immersive);
 
-            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(0.095f, 0.032f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
-            m_DecorButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.0475f, -0.058f, 0f);
+            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(half, 0.03f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
+            m_DecorButton.transform.localPosition = new Vector3(left + half / 2f, -0.078f, 0f);
             m_DecorButton.OnClick = () => m_App.Environment.SetDecorations(!m_App.Environment.Decorations);
-            m_PlaceButton = UIButton3D.Create(page, "Place", new Vector2(0.167f, 0.032f), "Place on a surface", IconFactory.Get("pin"), 0.0105f, true);
-            m_PlaceButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.095f + 0.01f + 0.0835f, -0.058f, 0f);
-            m_PlaceButton.OnClick = () => m_App.TogglePlacement();
-            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(0.09f, 0.032f), "Night", IconFactory.Get("moon"), 0.0105f, true);
-            m_WorldNightButton.transform.localPosition = new Vector3(Width / 2f - 0.014f - 0.045f, -0.058f, 0f);
+            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(half, 0.03f), "Night", IconFactory.Get("moon"), 0.0105f, true);
+            m_WorldNightButton.transform.localPosition = new Vector3(-left - half / 2f, -0.078f, 0f);
             m_WorldNightButton.OnClick = () => m_App.ToggleNight();
-            var tip = UIText.Make(page, "Place your pumpkin on a real table or the floor, relight your room for Halloween night, or step through the portal into Spooky Hollow.", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.36f);
-            tip.transform.localPosition = new Vector3(-Width / 2f + 0.195f, -0.1f, 0f);
+
+            var tip = UIText.Make(page, "Set your pumpkin on a real table or the floor, relight your room for Halloween night, or step through the portal into Spooky Hollow.", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, inner);
+            tip.transform.localPosition = new Vector3(0f, -0.11f, 0f);
+        }
+
+        /// <summary>Orange call-to-action look with a breathing glow; turns green while active.</summary>
+        public static void StylePrimary(UIButton3D b)
+        {
+            b.BaseTop = UITheme.ActiveTop;
+            b.BaseBottom = UITheme.ActiveBottom;
+            b.AccentTop = new Color(0.55f, 1f, 0.6f, 0.98f);
+            b.AccentBottom = new Color(0.16f, 0.62f, 0.3f, 0.98f);
+            b.LabelColor = UITheme.TextDark;
+            b.IconTint = UITheme.TextDark;
+            b.Pulse = 0.55f;
         }
 
         void BuildFooter()
@@ -457,7 +476,12 @@ namespace PumpkinCarving
             m_HollowButton.SetToggled(env.Mode == WorldMode.Immersive);
             m_DecorButton.SetToggled(env.Decorations);
             m_WorldNightButton.SetToggled(env.Night);
-            m_PlaceButton.SetToggled(m_App.Placement != null && m_App.Placement.Active);
+            bool placing = m_App.Placement != null && m_App.Placement.Active;
+            m_PlaceButton.SetToggled(placing);
+            m_PlaceButton.SetLabel(!placing ? "Place on a real surface"
+                : m_App.OnDevice ? "Pinch a surface to drop it  ·  tap here to cancel" : "Click a surface to drop it  ·  click here to cancel");
+            // Keep inviting until the station has been put somewhere on purpose.
+            m_PlaceButton.Pulse = placing || m_App.Bench.PlacedByUser ? 0.2f : 0.6f;
         }
 
         void Update()

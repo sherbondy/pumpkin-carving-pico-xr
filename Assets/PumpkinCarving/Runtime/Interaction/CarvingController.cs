@@ -191,7 +191,7 @@ namespace PumpkinCarving
             var s = new Stroke
             {
                 P = p, Direct = direct, UV = uv, Anchor = p.DragAnchor, LastContact = Time.time, Pen = pen,
-                HandDelta = !direct && p.IsHand && p.RayFromEyes,
+                HandDelta = !direct && p.DragFromHand,
                 SingleShot = spec.SingleShot,
             };
             m_Strokes[p] = s;

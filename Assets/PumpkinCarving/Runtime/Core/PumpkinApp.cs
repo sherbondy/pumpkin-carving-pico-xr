@@ -24,6 +24,8 @@ namespace PumpkinCarving
         public CarvingPanel Panel { get; private set; }
         public EnvironmentDirector Environment { get; private set; }
         public PlacementController Placement { get; private set; }
+        /// <summary>"Place" button riding on the front of the station, so moving it is always one pinch away.</summary>
+        public UIButton3D PlaceHandle { get; private set; }
         public LightingRig Rig { get; private set; }
         public bool Ready { get; private set; }
         public bool OnDevice { get; private set; }
@@ -91,6 +93,9 @@ namespace PumpkinCarving
             Environment.Init(Platform, Head, Rig, Bench);
             Panel = CarvingPanel.Build(transform, this);
             Panel.Recenter(true);
+            PlaceHandle = UIButton3D.Create(Bench.transform, "PlaceHandle", new Vector2(0.16f, 0.034f), "Place on a surface", IconFactory.Get("pin"), 0.0115f, true);
+            CarvingPanel.StylePrimary(PlaceHandle);
+            PlaceHandle.OnClick = TogglePlacement;
 
             Ready = true;
             Environment.StartAmbience();
@@ -271,7 +276,11 @@ namespace PumpkinCarving
         public void TogglePlacement()
         {
             if (Placement.Active) Placement.Cancel();
-            else Placement.Begin();
+            else
+            {
+                Placement.Begin();
+                Panel.Flash(OnDevice ? "Look at a table or the floor, then pinch to set your pumpkin down." : "Point at the table or floor and click to place.", 5f);
+            }
         }
 
         public void Undo()
@@ -305,6 +314,18 @@ namespace PumpkinCarving
 
         public void OnTabChanged(CarvingPanel.Tab t) { }
 
+        void UpdatePlaceHandle()
+        {
+            // Hidden while placing (the station itself follows your aim then) and in Spooky Hollow,
+            // where real surfaces are out of sight.
+            bool show = !Placement.Active && !Bench.Busy && Environment.Mode == WorldMode.Passthrough && !Environment.Transitioning;
+            if (PlaceHandle.gameObject.activeSelf != show) PlaceHandle.gameObject.SetActive(show);
+            if (!show) return;
+            var pose = Bench.FrontHandlePose;
+            PlaceHandle.transform.SetLocalPositionAndRotation(pose.position, pose.rotation);
+            PlaceHandle.Pulse = Bench.PlacedByUser ? 0.15f : 0.6f;
+        }
+
         public string ContextHint()
         {
             if (!Ready) return "";
@@ -328,6 +349,7 @@ namespace PumpkinCarving
         void Update()
         {
             if (!Ready) return;
+            UpdatePlaceHandle();
             var kb = Keyboard.current;
             if (kb == null) return;
             if (kb.digit1Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Knife);

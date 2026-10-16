@@ -60,14 +60,23 @@ The kitchen frames are screen captures from the PICO Emulator.</sub>
 
 **Inputs**
 
-- **Hands:** touch the pumpkin with your index fingertip to carve. Or look at a spot (eye
-  tracking, with head gaze as fallback), pinch, and move your hand to drag the tool across the
-  surface. Pinch the turntable rim and drag to spin it. Poke the panel buttons.
+- **Hands, direct:** touch the pumpkin with your index fingertip to carve. Bring a fingertip
+  close to the skin and the tool jumps into your hand. Poke the panel buttons.
+- **Hands, eye-hand (indirect):** look at a spot and pinch. The pinch comes from the runtime's
+  hand-interaction pinch value, as in the PICO Interaction Pack, with a fingertip-distance
+  check as backup. While you hold the pinch, moving your hand drags the cut across the
+  surface, and the tool is drawn where it's cutting rather than on your finger. Without eye
+  tracking, the hand's aim ray is used instead. Look at the turntable rim and pinch-drag to
+  spin it.
 - **Controllers:** point and pull the trigger to carve, press buttons, or spin the turntable.
-- **Placement:** *World → Place on a surface* makes the station follow your aim across detected
+- **Placement:** pinch the glowing **Place on a surface** button in front of the turntable
+  (or *World → Place on a real surface*). The station then follows your aim across detected
   surfaces. Tables take it directly. On the floor a tree-stump pedestal raises it to carving
-  height. Select to drop it, which creates a spatial anchor. At startup the app picks the
+  height. Pinch to drop it, which creates a spatial anchor. At startup the app picks the
   closest suitable table in front of you automatically.
+- **PICO Emulator:** set the emulator's Interaction Mode to eye-hand. The mouse is your eyes
+  and a click is a pinch, so click the panel, or click and drag on the pumpkin to carve. The
+  simulated hand has no real fingers, so direct touch is off there. Controller mode works too.
 - **Night relight (passthrough):** a premultiplied night overlay dims the camera feed. The real
   surfaces under and around the pumpkin get candle light, the projected jack-o'-lantern face,
   and soft shadows. Candles, ghosts and bats float around the room.
@@ -127,9 +136,11 @@ $U -batchmode -projectPath . -buildTarget Android \
 adb shell am start -n com.pumpkincarving.carveolantern/com.unity3d.player.UnityPlayerActivity -e autopilot tour
 ```
 
-Scenarios: `tour` (everything), `ui`, `carve`, `stencils`, `hollow`, `planes` (draws the
-detected plane outlines over passthrough to validate the spatial frame), and `film` (Editor
-only, see below).
+Scenarios: `tour` (everything), `ui`, `carve`, `stencils`, `lit` (stencil, auto-carve and
+light-up only), `hollow`, `planes` (draws the detected plane outlines over passthrough to
+validate the spatial frame), `probe` (logs every input channel twice a second for 15 minutes
+while you use the app normally; `adb logcat | grep Probe`), and `film` (Editor only, see
+below).
 
 ### Recording the walkthrough
 
@@ -163,9 +174,10 @@ two OFL fonts.
 
 ## Known limitations
 
-- **Not yet verified on hardware.** Development used the Unity Editor and the PICO Emulator
-  (PICO OS 6). The emulator can't exercise hand tracking, real eye gaze, VST colour effects or
-  real plane/anchor data, so test these on device first.
+- **Partly verified on hardware.** Direct and eye-hand carving have been tried on a PICO
+  headset. Everything else was developed in the Unity Editor and the PICO Emulator (PICO OS 6),
+  which simulates eye-hand input but not real finger tracking, real eye gaze, VST colour
+  effects or real plane/anchor data.
 - The night relight uses an overlay layer. The VST colour-adjustment API is tried first and
   isn't supported on the emulator.
 - Anchors that jump implausibly are released, and the station stays world-locked.

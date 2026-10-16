@@ -20,6 +20,11 @@ namespace PumpkinCarving
 
         public Ray Ray;
         public bool RayFromEyes;          // ray is the eye gaze (no visible ray line)
+        /// <summary>
+        /// Gaze + pinch with a real tracked hand: the ray freezes at the pinch and drags follow the
+        /// hand's motion through <see cref="DragAnchor"/> (eyes jitter, hands are precise).
+        /// </summary>
+        public bool DragFromHand;
         public bool Select, SelectDown, SelectUp;
         public float SelectStrength;
         public bool Grab, GrabDown, GrabUp;
@@ -62,6 +67,7 @@ namespace PumpkinCarving
             SetGrab(false);
             HasTip = false;
             HasHit = false;
+            DragFromHand = false;
         }
     }
 

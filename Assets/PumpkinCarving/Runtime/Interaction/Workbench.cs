@@ -40,7 +40,7 @@ namespace PumpkinCarving
         float m_SpinStartAngle, m_SpinStartPointerAngle;
         float m_LastAngle, m_LastTime;
 
-        const float TurntableRadius = 0.175f;
+        public const float TurntableRadius = 0.175f;
         const float TurntableHeight = 0.028f;
 
         public static Workbench Create(Transform parent)
@@ -322,7 +322,7 @@ namespace PumpkinCarving
         {
             Vector3 point;
             var plane = new Plane(Vector3.up, Turntable.position + Vector3.up * TurntableHeight);
-            if (p.IsHand && p.RayFromEyes)
+            if (p.DragFromHand)
                 point = p.DragAnchor;
             else if (plane.Raycast(p.Ray, out float d))
                 point = p.Ray.GetPoint(d);
@@ -351,7 +351,7 @@ namespace PumpkinCarving
         {
             if (p != m_SpinPointer) return;
             float a = PointerAngle(p);
-            float target = m_SpinStartAngle + Mathf.DeltaAngle(m_SpinStartPointerAngle, a) * (p.IsHand && p.RayFromEyes ? 2.5f : 1f);
+            float target = m_SpinStartAngle + Mathf.DeltaAngle(m_SpinStartPointerAngle, a) * (p.DragFromHand ? 2.5f : 1f);
             float dt = Mathf.Max(Time.time - m_LastTime, 1e-3f);
             m_SpinVelocity = Mathf.Lerp(m_SpinVelocity, Mathf.DeltaAngle(m_LastAngle, target) / dt, 0.3f);
             m_LastAngle = target;
@@ -366,8 +366,15 @@ namespace PumpkinCarving
 
         // ---- Placement & anchoring --------------------------------------------------------------------
 
+        /// <summary>True once the user has put the station somewhere themselves (not the automatic start spot).</summary>
+        public bool PlacedByUser { get; private set; }
+
+        /// <summary>Local pose for the "Place" handle: just in front of the turntable, tilted towards the user.</summary>
+        public Pose FrontHandlePose => new Pose(new Vector3(0f, PedestalHeight + 0.012f, -(TurntableRadius + 0.075f)), Quaternion.Euler(40f, 0f, 0f));
+
         public void PlaceAt(Vector3 position, Quaternion yaw, float pedestal, bool realSurface, bool animate)
         {
+            if (animate) PlacedByUser = true;
             if (animate) StartCoroutine(DropTo(position, yaw, pedestal, realSurface));
             else
             {

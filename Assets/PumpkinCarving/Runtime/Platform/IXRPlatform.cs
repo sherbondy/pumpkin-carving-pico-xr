@@ -19,6 +19,11 @@ namespace PumpkinCarving
     public sealed class HandState
     {
         public bool Tracked;
+        /// <summary>
+        /// A stand-in hand with no real fingers (the PICO Emulator's eye-hand simulator): it aims and
+        /// pinches, but its joints are a static pose, so it can't touch things directly.
+        /// </summary>
+        public bool Synthetic;
         public readonly Vector3[] Joints = new Vector3[(int)HandJointId.Count];
         public readonly Quaternion[] Rotations = new Quaternion[(int)HandJointId.Count];
         public readonly float[] Radii = new float[(int)HandJointId.Count];

@@ -40,6 +40,25 @@ namespace PumpkinCarving
 
         public void Punch() => m_Punch = 1f;
 
+        // Distances from the skin (m): within touch range a fingertip is about to carve directly;
+        // within hold range a hand or controller near the pumpkin shows the tool it holds.
+        const float k_TouchRange = 0.06f, k_HoldRange = 0.35f;
+
+        /// <summary>The fingertip/controller tip closest to the pumpkin's skin.</summary>
+        static Pointer ClosestTip(InputHub hub, Pumpkin target, out float surfaceDist)
+        {
+            Pointer best = null;
+            surfaceDist = float.MaxValue;
+            foreach (var p in hub.All)
+            {
+                if (!p.Active || !p.HasTip) continue;
+                float d = -target.Penetration(p.Tip, out _);
+                if (p.IsController) d = Mathf.Min(d, k_HoldRange * 0.5f); // controllers always hold the tool
+                if (d < surfaceDist) { surfaceDist = d; best = p; }
+            }
+            return best;
+        }
+
         static Mesh RingMesh(int n)
         {
             var b = new MeshBuilder();
@@ -74,31 +93,35 @@ namespace PumpkinCarving
             if (show)
             {
                 show = false;
-                // 1. A tip (finger/controller) near the pumpkin holds the tool.
+                // Who holds the tool, in order:
+                //  1. a direct stroke: the finger/controller doing it;
+                //  2. an indirect stroke (gaze + pinch, ray + trigger): the spot being cut, even when
+                //     the pinching hand is right next to the pumpkin;
+                //  3. a fingertip within touching distance of the skin (about to carve directly);
+                //  4. a gaze/ray hovering the pumpkin: a ghost tool at the cursor;
+                //  5. otherwise a hand or controller near the pumpkin just holds it.
+                bool haveCursor = m_Ctrl.TryGetCursor(out var cpos, out var cnormal, out bool cursorCarving, out _);
                 Pointer tipPointer = null;
-                if (m_Ctrl.TryGetDirectStroke(out var direct)) tipPointer = direct;
-                else
+                bool directStroke = m_Ctrl.TryGetDirectStroke(out var direct);
+                if (directStroke) tipPointer = direct;
+                else if (!(haveCursor && cursorCarving))
                 {
-                    float best = 0.35f;
-                    foreach (var p in hub.All)
-                    {
-                        if (!p.Active || !p.HasTip) continue;
-                        float d = Vector3.Distance(p.Tip, target.transform.position) - target.Shape.Rxz;
-                        if (p.IsController) d = Mathf.Min(d, 0.2f); // controllers always hold the tool
-                        if (d < best) { best = d; tipPointer = p; }
-                    }
+                    tipPointer = ClosestTip(hub, target, out float surfaceDist);
+                    bool touching = tipPointer != null && surfaceDist < k_TouchRange;
+                    if (!touching && (haveCursor || tipPointer == null || surfaceDist > k_HoldRange)) tipPointer = null;
                 }
+
                 if (tipPointer != null)
                 {
                     show = true;
                     pos = tipPointer.Tip;
                     rot = Quaternion.LookRotation(tipPointer.TipForward, tipPointer.TipUp);
-                    carving = direct != null;
+                    carving = directStroke;
                 }
-                else if (m_Ctrl.TryGetCursor(out var cpos, out var cnormal, out carving, out _))
+                else if (haveCursor)
                 {
-                    // 2. Ghost tool at the gaze/ray cursor, pointing into the surface.
                     show = true;
+                    carving = cursorCarving;
                     pos = cpos + cnormal * (carving ? 0.0f : 0.012f);
                     var up = Vector3.ProjectOnPlane(Vector3.up, cnormal);
                     if (up.sqrMagnitude < 1e-4f) up = Vector3.forward;

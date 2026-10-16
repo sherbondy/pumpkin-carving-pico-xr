@@ -38,15 +38,45 @@ namespace PumpkinCarving
         Ray m_Gaze;
         bool m_GazeValid;
 
+        /// <summary>
+        /// Running on the PICO Emulator. Its eye-hand simulator drives a stand-in hand (static finger
+        /// pose, aim ray from the mouse, pinch on click) instead of tracked fingers.
+        /// </summary>
+        public bool IsEmulator { get; }
+
         public PicoPlatform(Transform trackingSpace, Camera head)
         {
             m_TrackingSpace = trackingSpace;
             m_Head = head;
+            IsEmulator = DetectEmulator();
 #if ENABLE_PICO_XR_SDK
             InitEyeTracking();
             StartMixedReality();
             PXR_Manager.VstDisplayStatusChanged += OnVstStatus;
 #endif
+        }
+
+        static bool DetectEmulator()
+        {
+            if (Application.isEditor) return false;
+            try
+            {
+                // The emulator reports itself as a Swan headset in DEVICE/MODEL; the hardware name and
+                // build fingerprint still give it away.
+                using (var build = new AndroidJavaClass("android.os.Build"))
+                {
+                    string hw = (build.GetStatic<string>("HARDWARE") ?? "").ToLowerInvariant();
+                    string fp = (build.GetStatic<string>("FINGERPRINT") ?? "").ToLowerInvariant();
+                    bool emu = hw.Contains("ranchu") || hw.Contains("goldfish") || fp.Contains("emulator");
+                    Debug.Log($"[PicoPlatform] hardware={hw} emulator={emu}");
+                    return emu;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[PicoPlatform] Build query failed: " + e.Message);
+                return false;
+            }
         }
 
         Vector3 ToWorld(Vector3 p) => m_TrackingSpace != null ? m_TrackingSpace.TransformPoint(p) : p;
@@ -103,18 +133,22 @@ namespace PumpkinCarving
 
         HandJointLocations m_Locations = new HandJointLocations();
         HandAimState m_Aim = new HandAimState();
+        readonly bool[] m_SystemPinch = new bool[2];
+
+        // Press/release thresholds for the runtime's pinch value, as the PICO Interaction Pack's
+        // release-threshold button reader uses them (with a little extra hysteresis against jitter).
+        const float k_PinchPress = 0.75f, k_PinchRelease = 0.35f;
 
         void UpdateHand(HandType type, HandState h)
         {
             bool ok;
             try { ok = PXR_HandTracking.GetJointLocations(type, ref m_Locations); }
             catch (Exception) { ok = false; }
+            h.Synthetic = IsEmulator;
             h.Tracked = ok && m_Locations.isActive != 0 && m_Locations.jointLocations != null && HandsActive;
             if (!h.Tracked)
             {
-                h.Pinching = false;
-                h.PinchStrength = 0f;
-                h.AimValid = false;
+                ResetHand(type, h);
                 return;
             }
             int n = Mathf.Min(m_Locations.jointLocations.Length, (int)HandJointId.Count);
@@ -129,27 +163,68 @@ namespace PumpkinCarving
             bool aimOk;
             try { aimOk = PXR_HandTracking.GetAimState(type, ref m_Aim); }
             catch (Exception) { aimOk = false; }
-            float pinchDist = (h.IndexTip - h.ThumbTip).magnitude;
-            bool distPinch = h.Pinching ? pinchDist < 0.032f : pinchDist < 0.018f;
-            bool aimPinch = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayTouched) != 0;
-            h.Pinching = aimPinch || distPinch;
-            h.PinchStrength = aimOk ? Mathf.Max(m_Aim.touchStrengthRay, Mathf.InverseLerp(0.06f, 0.015f, pinchDist))
-                                    : Mathf.InverseLerp(0.06f, 0.015f, pinchDist);
-            h.AimValid = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayValid) != 0;
+            // AimRayValid only says whether the system draws its ray; AimComputed means the pose is
+            // usable (the emulator only ever sets the latter).
+            h.AimValid = aimOk && (m_Aim.aimStatus & (HandAimStatus.AimComputed | HandAimStatus.AimRayValid)) != 0;
+            var head = m_Head != null ? m_Head.transform.position : Vector3.zero;
             if (h.AimValid)
             {
                 var p = ToWorld(m_Aim.aimRayPose.Position.ToVector3());
                 var r = ToWorld(m_Aim.aimRayPose.Orientation.ToQuat());
                 h.AimRay = new Ray(p, r * Vector3.forward);
             }
-            else
+
+            if (h.Synthetic)
+            {
+                // The simulator drives one hand from the mouse and parks the other at the head.
+                if (!h.AimValid || (h.AimRay.origin - head).sqrMagnitude < 0.08f * 0.08f)
+                {
+                    ResetHand(type, h);
+                    return;
+                }
+                // Its aim pose lies on the line of sight through the cursor; cast from the eyes so
+                // things nearer than the aim origin (the panel) can be hit too.
+                if (Vector3.Angle(h.AimRay.origin - head, h.AimRay.direction) < 10f)
+                    h.AimRay = new Ray(head, h.AimRay.direction);
+            }
+
+            // Pinch. The runtime's hand-interaction pinch value is the authoritative signal (it is
+            // what the PICO Interaction Pack and XRI read); real fingertips also count by distance.
+            // The emulator's stand-in hand holds thumb and index together permanently, so only its
+            // pinch value counts.
+            int idx = type == HandType.HandLeft ? 0 : 1;
+            float system = ReadSystemPinch(type);
+            m_SystemPinch[idx] = m_SystemPinch[idx] ? system > k_PinchRelease : system > k_PinchPress;
+            bool rayTouched = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayTouched) != 0;
+            float pinchDist = (h.IndexTip - h.ThumbTip).magnitude;
+            bool distPinch = !h.Synthetic && (h.Pinching ? pinchDist < 0.032f : pinchDist < 0.018f);
+            h.Pinching = m_SystemPinch[idx] || rayTouched || distPinch;
+            h.PinchStrength = h.Synthetic
+                ? system
+                : Mathf.Max(system, aimOk ? m_Aim.touchStrengthRay : 0f, Mathf.InverseLerp(0.06f, 0.015f, pinchDist));
+
+            if (!h.AimValid)
             {
                 // Shoulder-to-pinch ray as a fallback.
-                var head = m_Head != null ? m_Head.transform.position : Vector3.zero;
                 var shoulder = head + Vector3.down * 0.15f + (type == HandType.HandLeft ? -1f : 1f) * 0.15f * (m_Head != null ? m_Head.transform.right : Vector3.right);
                 h.AimRay = new Ray(h.PinchPoint, (h.PinchPoint - shoulder).normalized);
                 h.AimValid = true;
             }
+        }
+
+        void ResetHand(HandType type, HandState h)
+        {
+            h.Tracked = false;
+            h.Pinching = false;
+            h.PinchStrength = 0f;
+            h.AimValid = false;
+            m_SystemPinch[type == HandType.HandLeft ? 0 : 1] = false;
+        }
+
+        static float ReadSystemPinch(HandType type)
+        {
+            var device = type == HandType.HandLeft ? PicoHandInteraction.left : PicoHandInteraction.right;
+            return device != null && device.added ? device.pinchValue.ReadValue() : 0f;
         }
 
         // ---- Eyes ----------------------------------------------------------------------------------
@@ -185,20 +260,32 @@ namespace PumpkinCarving
         {
             m_GazeValid = false;
             EyeTrackingAvailable = false;
-            if (!m_EyeStarted || m_Head == null) return;
+            if (m_Head == null) return;
+            if (TryGetEyeTrackingGaze(out m_Gaze) || TryGetHmdEyeGaze(out m_Gaze))
+            {
+                m_GazeValid = true;
+                EyeTrackingAvailable = true;
+            }
+        }
+
+        /// <summary>Combined eye pose from PXR_MotionTracking (what the Interaction Pack's gaze cursor uses).</summary>
+        bool TryGetEyeTrackingGaze(out Ray gaze)
+        {
+            gaze = default;
+            if (!m_EyeStarted) return false;
             try
             {
                 bool tracking = false;
                 var state = new EyeTrackingState();
-                if (PXR_MotionTracking.GetEyeTrackingState(ref tracking, ref state) != 0 || !tracking) return;
+                if (PXR_MotionTracking.GetEyeTrackingState(ref tracking, ref state) != 0 || !tracking) return false;
                 var info = new EyeTrackingDataGetInfo
                 {
                     displayTime = 0,
                     flags = EyeTrackingDataGetFlags.PXR_EYE_POSITION | EyeTrackingDataGetFlags.PXR_EYE_ORIENTATION
                 };
-                if (PXR_MotionTracking.GetEyeTrackingData(ref info, ref m_EyeData) != 0) return;
+                if (PXR_MotionTracking.GetEyeTrackingData(ref info, ref m_EyeData) != 0) return false;
                 var c = m_EyeData.eyeDatas[(int)PerEyeUsage.Combined];
-                if (c.isPoseValid == 0) return;
+                if (c.isPoseValid == 0) return false;
                 Vector3 origin = c.pose.position.ToVector3FlippedZ();
                 Quaternion rot = c.pose.orientation.ToQuatFlippedZ();
                 Vector3 dirTracking = rot * Vector3.forward;
@@ -210,14 +297,37 @@ namespace PumpkinCarving
                 Vector3 asHead = (headT.rotation * dirTracking).normalized;
                 Vector3 dir = Vector3.Dot(asTracking, headT.forward) >= Vector3.Dot(asHead, headT.forward) ? asTracking : asHead;
                 Vector3 o = origin.sqrMagnitude > 0.01f && (ToWorld(origin) - headT.position).sqrMagnitude < 0.04f ? ToWorld(origin) : headT.position;
-                m_Gaze = new Ray(o, dir);
-                m_GazeValid = true;
-                EyeTrackingAvailable = true;
+                gaze = new Ray(o, dir);
+                return true;
             }
             catch (Exception)
             {
-                m_GazeValid = false;
+                return false;
             }
+        }
+
+        static readonly InputFeatureUsage<bool> k_EyeGazeTracked = new InputFeatureUsage<bool>("isEyeGazeTracked");
+        static readonly InputFeatureUsage<Vector3> k_EyeGazePosition = new InputFeatureUsage<Vector3>("eyeGazePosition");
+        static readonly InputFeatureUsage<Quaternion> k_EyeGazeRotation = new InputFeatureUsage<Quaternion>("eyeGazeRotation");
+
+        /// <summary>The HMD's eye-gaze interaction pose (tracking space), when the runtime provides it.</summary>
+        bool TryGetHmdEyeGaze(out Ray gaze)
+        {
+            gaze = default;
+            var hmd = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
+            if (!hmd.isValid
+                || !hmd.TryGetFeatureValue(k_EyeGazeTracked, out bool tracked) || !tracked
+                || !hmd.TryGetFeatureValue(k_EyeGazeRotation, out var rot)
+                || (rot.x == 0f && rot.y == 0f && rot.z == 0f)) // identity or empty: no sample
+                return false;
+            hmd.TryGetFeatureValue(k_EyeGazePosition, out var pos);
+            var head = m_Head.transform;
+            var dir = ToWorld(rot) * Vector3.forward;
+            if (Vector3.Dot(dir, head.forward) < 0.2f) return false; // implausible: behind or far off-axis
+            var origin = pos.sqrMagnitude > 0.01f ? ToWorld(pos) : head.position;
+            if ((origin - head.position).sqrMagnitude > 0.04f) origin = head.position;
+            gaze = new Ray(origin, dir);
+            return true;
         }
 
         // ---- Mixed reality ---------------------------------------------------------------------------
@@ -373,6 +483,69 @@ namespace PumpkinCarving
             Debug.Log("[PicoPlatform] VST status " + status);
         }
 #endif
+
+        /// <summary>One-line snapshot of every input channel the runtime exposes (diagnostics).</summary>
+        public string DebugInputReport()
+        {
+            var sb = new System.Text.StringBuilder();
+#if ENABLE_PICO_XR_SDK
+            try { sb.Append("active=").Append(PXR_HandTracking.GetActiveInputDevice()); }
+            catch (Exception e) { sb.Append("active=ERR ").Append(e.GetType().Name); }
+            foreach (var t in new[] { HandType.HandLeft, HandType.HandRight })
+            {
+                var loc = new HandJointLocations();
+                var aim = new HandAimState();
+                bool ok = false, aok = false;
+                try { ok = PXR_HandTracking.GetJointLocations(t, ref loc); } catch (Exception) { }
+                try { aok = PXR_HandTracking.GetAimState(t, ref aim); } catch (Exception) { }
+                var aimPos = aim.aimRayPose.Position.ToVector3();
+                var aimFwd = aim.aimRayPose.Orientation.ToQuat() * Vector3.forward;
+                var headT = m_Head != null ? ToTracking(m_Head.transform.position) : Vector3.zero;
+                sb.Append($" | {t} joints={ok}/{loc.isActive}/{loc.jointCount} aim={aok}/{aim.aimStatus} touch={aim.touchStrengthRay:F2} aimPos={aimPos:F2} aimFwd={aimFwd:F2} angFromHead={Vector3.Angle(aimPos - headT, aimFwd):F0}");
+            }
+            foreach (var d in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if (d is PicoHandInteraction h)
+                    sb.Append($" | PHI[{string.Join("/", h.usages)}] tracked={h.isTracked.isPressed} pinch={h.pinchValue.ReadValue():F2} touched={h.pinchTouched.isPressed} ready={h.pinchReady.isPressed} act={h.pointerActivateValue.ReadValue():F2} aimPos={h.pointerPosition.ReadValue():F2} aimFwd={(h.pointerRotation.ReadValue() * Vector3.forward):F2}");
+            }
+            bool tracking = false;
+            var st = new EyeTrackingState();
+            int r = -99;
+            try { r = PXR_MotionTracking.GetEyeTrackingState(ref tracking, ref st); } catch (Exception) { }
+            sb.Append($" | eye r={r} tracking={tracking} code={st.code} started={m_EyeStarted} gazeValid={m_GazeValid}");
+            if (m_GazeValid) sb.Append($" gazeDir={m_Gaze.direction:F2}");
+            try
+            {
+                var info = new EyeTrackingDataGetInfo { displayTime = 0, flags = EyeTrackingDataGetFlags.PXR_EYE_POSITION | EyeTrackingDataGetFlags.PXR_EYE_ORIENTATION };
+                var data = new EyeTrackingData { eyeDatas = new PerEyeData[(int)PerEyeUsage.EyeCount] };
+                for (int i = 0; i < data.eyeDatas.Length; i++) data.eyeDatas[i].SetVersion(PXR_MotionTracking.PXR_EYE_TRACKING_API_VERSION);
+                int dr = PXR_MotionTracking.GetEyeTrackingData(ref info, ref data);
+                var c = data.eyeDatas[(int)PerEyeUsage.Combined];
+                var q = c.pose.orientation.ToQuatFlippedZ();
+                sb.Append($" data r={dr} valid={c.isPoseValid} pos={c.pose.position.ToVector3FlippedZ():F3} fwd={(q * Vector3.forward):F3}");
+            }
+            catch (Exception e) { sb.Append(" data ERR " + e.GetType().Name); }
+            var hmd = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
+            if (hmd.isValid && hmd.TryGetFeatureValue(CommonUsages.eyesData, out Eyes eyes))
+            {
+                bool fp = eyes.TryGetFixationPoint(out var fix);
+                bool lr = eyes.TryGetLeftEyeRotation(out var lrot);
+                sb.Append($" xrEyes fix={fp}:{fix:F2} leftRot={lr}:{(lrot * Vector3.forward):F2}");
+            }
+            if (hmd.isValid)
+            {
+                hmd.TryGetFeatureValue(k_EyeGazeTracked, out bool gt);
+                hmd.TryGetFeatureValue(k_EyeGazePosition, out var gp);
+                hmd.TryGetFeatureValue(k_EyeGazeRotation, out var gr);
+                hmd.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazeVector"), out var cv);
+                sb.Append($" hmdGaze tracked={gt} pos={gp:F2} fwd={(gr * Vector3.forward):F2} combinedVec={cv:F2}");
+            }
+            string H(HandState hs) => $"{(hs.Tracked ? "on" : "off")}{(hs.Synthetic ? "/syn" : "")}{(hs.Pinching ? "/pinch" : "")} str={hs.PinchStrength:F2} ray={hs.AimRay.origin:F2}->{hs.AimRay.direction:F2}";
+            sb.Append($" | L {H(LeftHand)} | R {H(RightHand)}");
+            sb.Append($" | ctrlL={LeftController.Tracked} ctrlR={RightController.Tracked} handL={LeftHand.Tracked}/{LeftHand.Pinching} handR={RightHand.Tracked}/{RightHand.Pinching}");
+#endif
+            return sb.ToString();
+        }
 
         public bool TryGetGaze(out Ray gaze)
         {

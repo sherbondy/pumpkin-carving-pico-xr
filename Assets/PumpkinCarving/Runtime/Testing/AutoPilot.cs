@@ -88,6 +88,7 @@ namespace PumpkinCarving
                 case "stencils": yield return StencilGallery(); break;
                 case "film": yield return Film(); break;
                 case "lit": yield return StencilTour(); break;
+                case "probe": yield return Probe(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -272,6 +273,37 @@ namespace PumpkinCarving
             Debug.Log($"[AutoPilot] night after toggle off: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
             yield return Shot("ui_world_night_off");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+        }
+
+        /// <summary>Logs every input channel twice a second (drive the emulator's eye/hand input meanwhile).</summary>
+        IEnumerator Probe()
+        {
+            var devices = new List<string>();
+            foreach (var d in UnityEngine.InputSystem.InputSystem.devices) devices.Add($"{d.layout}:{d.name}[{string.Join("/", d.usages)}]");
+            Debug.Log("[Probe] InputSystem devices: " + string.Join(", ", devices));
+            var xr = new List<UnityEngine.XR.InputDevice>();
+            UnityEngine.XR.InputDevices.GetDevices(xr);
+            var xrNames = new List<string>();
+            foreach (var d in xr) xrNames.Add($"{d.name}({d.characteristics})");
+            Debug.Log("[Probe] XR devices: " + string.Join(", ", xrNames));
+            foreach (var d in xr)
+            {
+                var usages = new List<UnityEngine.XR.InputFeatureUsage>();
+                if (d.TryGetFeatureUsages(usages))
+                {
+                    var names = new List<string>();
+                    foreach (var u in usages) names.Add(u.name);
+                    Debug.Log($"[Probe] {d.name} usages: {string.Join(", ", names)}");
+                }
+            }
+            var pico = m_App.Platform as PicoPlatform;
+            for (float t = 0f; t < 900f; t += 0.5f)
+            {
+                var hub = m_App.Input;
+                string P(Pointer p) => $"{p.Kind}:{(p.Active ? "on" : "off")}{(p.Select ? "+sel" : "")}{(p.Hover != null ? ">" + ((MonoBehaviour)p.Hover).name : "")}";
+                Debug.Log($"[Probe] {pico?.DebugInputReport()} || {P(hub.LeftHand)} {P(hub.RightHand)} {P(hub.LeftController)} {P(hub.RightController)}");
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
         }
 
         // ---- Film: the README walkthrough video (editor only) -----------------------------------------

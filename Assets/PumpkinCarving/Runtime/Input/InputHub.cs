@@ -6,8 +6,9 @@ namespace PumpkinCarving
 {
     /// <summary>
     /// Builds pointers from the platform each frame and routes hover/select/drag to IPointerTargets.
-    /// Eye gaze (when available) aims both hands' indirect pointers, so "look + pinch" works with
-    /// either hand; without eye tracking the hand's own aim ray is used.
+    /// Eye-hand interaction: eye gaze (when available) aims both hands' indirect pointers and the
+    /// runtime's pinch selects, so "look + pinch" works with either hand. Without eye tracking (or
+    /// with the emulator's simulated eye-hand input) the hand's own aim ray is used.
     /// </summary>
     public sealed class InputHub : MonoBehaviour
     {
@@ -72,16 +73,21 @@ namespace PumpkinCarving
                 return;
             }
             p.Active = true;
-            p.HasTip = true;
+            // A stand-in hand (the emulator's eye-hand simulator) has no real fingertip to touch with.
+            p.HasTip = !h.Synthetic;
             p.Tip = h.IndexTip;
             p.TipForward = h.IndexDirection;
             p.TipUp = h.Rotations[(int)HandJointId.IndexTip] * Vector3.up;
             p.DragAnchor = h.PinchPoint;
-            p.NearTouch = IsNearTouchable != null && IsNearTouchable(p.Tip);
-            p.RayFromEyes = hasGaze;
-            // While pinching with eye gaze, keep the original gaze ray; targets use DragAnchor for
-            // motion (eyes jitter, hands are precise). Without eyes the hand's aim ray keeps updating.
-            if (!p.Select || !hasGaze) p.Ray = hasGaze ? gaze : h.AimRay;
+            p.NearTouch = p.HasTip && IsNearTouchable != null && IsNearTouchable(p.Tip);
+            // The emulator's simulator aims its stand-in hand from the mouse cursor (its stand-in for
+            // the eyes), so that ray wins over any eye pose the runtime may also report.
+            bool useGaze = hasGaze && !h.Synthetic;
+            p.RayFromEyes = useGaze || h.Synthetic;
+            // Eye gaze + a real hand: the pinch freezes the gaze ray and the hand's motion drives the
+            // drag (eyes jitter, hands are precise). Otherwise the ray keeps following its source.
+            p.DragFromHand = useGaze;
+            if (!p.Select || !p.DragFromHand) p.Ray = useGaze ? gaze : h.AimRay;
             bool pinch = h.Pinching && (!p.NearTouch || p.Select);
             p.SetSelect(pinch);
             p.SelectStrength = h.PinchStrength;
@@ -105,6 +111,7 @@ namespace PumpkinCarving
             p.Active = true;
             p.Ray = c.Ray;
             p.RayFromEyes = false;
+            p.DragFromHand = false;
             p.HasTip = true;
             p.TipForward = c.Rotation * Vector3.forward;
             p.TipUp = c.Rotation * Vector3.up;
