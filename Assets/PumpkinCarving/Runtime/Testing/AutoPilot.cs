@@ -91,6 +91,7 @@ namespace PumpkinCarving
                 case "probe": yield return Probe(); break;
                 case "zfight": yield return ZFightCheck(); break;
                 case "lathes": yield return LatheCheck(); break;
+                case "checks": yield return Checks(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -275,6 +276,130 @@ namespace PumpkinCarving
             Debug.Log($"[AutoPilot] night after toggle off: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
             yield return Shot("ui_world_night_off");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+        }
+
+        /// <summary>
+        /// Regressions for: tools only on the Carve tab, the Place handle above and behind the pumpkin,
+        /// out-of-reach drop points refused, and the Simplified Chinese UI.
+        /// </summary>
+        IEnumerator Checks()
+        {
+            var pk = m_App.Bench.Pumpkin;
+            var uv = m_App.FrontUV();
+            var tools = FindFirstObjectByType<ToolVisualizer>();
+            int ToolRenderers() => tools.GetComponentsInChildren<Renderer>(false).Length;
+
+            Pose(Overview());
+            yield return Wait(1.0f);
+            var handle = m_App.PlaceHandle.transform.position;
+            var c = m_App.Bench.PumpkinCenter;
+            Debug.Log($"[Checks] handle active={m_App.PlaceHandle.gameObject.activeInHierarchy} aboveCentre={handle.y - c.y:F2} behind={Vector3.Dot(handle - c, -m_Front):F2}");
+            yield return Shot("chk_handle");
+
+            // Tools only on the Carve tab.
+            int before = m_App.Carving.StrokeCount;
+            yield return Stroke(new List<Vector2> { uv + new Vector2(-0.03f, 0.05f), uv + new Vector2(0.03f, 0.05f) }, 0.5f);
+            Debug.Log($"[Checks] carve tab: strokes {before}->{m_App.Carving.StrokeCount}");
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Light);
+            yield return null;
+            before = m_App.Carving.StrokeCount;
+            bool couldUndo = pk.Canvas.CanUndo;
+            m_App.Carving.Undo();
+            yield return Stroke(new List<Vector2> { uv + new Vector2(-0.03f, -0.05f), uv + new Vector2(0.03f, -0.05f) }, 0.5f);
+            m_Pointer.Active = true;
+            AimAt(pk.SurfacePoint(uv));
+            yield return Wait(0.3f);
+            Debug.Log($"[Checks] light tab: active={m_App.Carving.Active} strokes {before}->{m_App.Carving.StrokeCount} canUndoAfter={pk.Canvas.CanUndo} (had {couldUndo}) toolRenderers={ToolRenderers()}");
+            Pose(Overview());
+            yield return Wait(0.2f);
+            yield return Shot("chk_light_tab_hover");
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+            yield return Wait(0.3f);
+            Debug.Log($"[Checks] carve tab hover: active={m_App.Carving.Active} toolRenderers={ToolRenderers()}");
+            yield return Shot("chk_carve_tab_hover");
+            m_Pointer.Active = false;
+
+            // Placement: out of reach is refused, within reach drops.
+            var benchBefore = m_App.Bench.transform.position;
+            Pose(Wide());
+            m_App.TogglePlacement();
+            yield return Wait(0.6f);
+            var head = m_App.Head.transform.position;
+            var far = head + Quaternion.Euler(0f, 30f, 0f) * -m_Front * 3.3f;
+            far.y = 0f;
+            m_App.Input.Scripted = m_Pointer;
+            m_Pointer.Active = true;
+            AimAt(far);
+            yield return Wait(0.6f);
+            Debug.Log($"[Checks] far aim: invalid='{m_App.Placement.Invalid}' target={m_App.Placement.HasTarget} benchMoved={(m_App.Bench.transform.position - benchBefore).magnitude:F2}");
+            yield return Shot("chk_place_far");
+            m_Pointer.Select = true;
+            yield return null;
+            yield return null;
+            m_Pointer.Select = false;
+            yield return Wait(0.4f);
+            Debug.Log($"[Checks] far pinch: stillPlacing={m_App.Placement.Active} benchMoved={(m_App.Bench.transform.position - benchBefore).magnitude:F2}");
+            yield return Shot("chk_place_far_refused");
+            AimAt(benchBefore);
+            yield return Wait(0.8f);
+            m_Pointer.Select = true;
+            yield return null;
+            yield return null;
+            m_Pointer.Select = false;
+            yield return Wait(1.4f);
+            var flat = m_App.Bench.transform.position - head;
+            flat.y = 0f;
+            Debug.Log($"[Checks] near pinch: placing={m_App.Placement.Active} bench={m_App.Bench.transform.position} fromHead={flat.magnitude:F2}");
+            m_Pointer.Active = false;
+            m_App.Input.Scripted = null;
+
+            // Simplified Chinese.
+            Loc.Set(Language.ChineseSimplified, false);
+            foreach (CarvingPanel.Tab tab in Enum.GetValues(typeof(CarvingPanel.Tab)))
+            {
+                m_App.Panel.ShowTab(tab);
+                yield return Wait(0.6f);
+                var pt = m_App.Panel.transform;
+                var pos = pt.position - pt.forward * 0.42f;
+                Pose(new Pose(pos, Quaternion.LookRotation(pt.position - pos, Vector3.up)));
+                yield return Wait(0.2f);
+                yield return Shot("chk_zh_" + tab.ToString().ToLowerInvariant());
+            }
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
+            {
+                var pt = m_App.Panel.transform;
+                var pos = pt.position - pt.forward * 0.42f;
+                Pose(new Pose(pos, Quaternion.LookRotation(pt.position - pos, Vector3.up)));
+            }
+            yield return Wait(0.6f);
+            DumpSubMeshes();
+            yield return Shot("chk_zh_carve_again");
+            Pose(Overview());
+            yield return Wait(0.5f);
+            yield return Shot("chk_zh_overview");
+            var card = LoadingCard.Show(m_App.transform, m_App.Head);
+            yield return Wait(1.0f);
+            yield return Shot("chk_zh_loading");
+            card.Dismiss();
+            Loc.Set(Language.English, false);
+            yield return Wait(0.6f);
+            yield return Shot("chk_en_again");
+        }
+
+        /// <summary>Fallback-font (Chinese) glyph meshes switched off on visible text: should be none.</summary>
+        static void DumpSubMeshes()
+        {
+            int texts = 0, hidden = 0;
+            foreach (var t in FindObjectsByType<TMPro.TextMeshPro>(FindObjectsSortMode.None))
+            {
+                if (!t.renderer.enabled) continue;
+                foreach (var sm in t.GetComponentsInChildren<TMPro.TMP_SubMesh>(false))
+                {
+                    texts++;
+                    if (!sm.renderer.enabled) { hidden++; Debug.Log($"[Checks] hidden glyphs in '{t.text}'"); }
+                }
+            }
+            Debug.Log($"[Checks] fallback glyph meshes: {texts} visible-text sub-meshes, {hidden} hidden");
         }
 
         /// <summary>Close-ups of where the turntable meets its support, toggling one suspect per shot.</summary>

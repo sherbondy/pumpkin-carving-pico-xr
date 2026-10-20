@@ -53,10 +53,10 @@ The kitchen frames are screen captures from the PICO Emulator.</sub>
 
 | Panel tab | What it does |
 | --- | --- |
-| **Carve** | Six tools: Knife (cuts all the way through, so closed shapes pop out as chunks), Gouge, Etcher (scrapes the skin), Drill, Stamps (cookie-cutter shapes), and Regrow (undoes carving where you paint). Sizes S/M/L, turntable spin, Undo, New pumpkin. |
-| **Stencils** | Eight classic patterns: Classic Jack, Fright Night, Boo!, Witch's Moon, Bat Swarm, Black Cat, Grinning Skull, Spider's Web. Picking one pounces a dotted guide onto the side of the pumpkin facing you. Trace the guide with the Knife, or press **Auto-Carve**. |
+| **Carve** | Six tools: Knife (cuts all the way through, so closed shapes pop out as chunks), Gouge, Etcher (scrapes the skin), Drill, Stamps (cookie-cutter shapes), and Regrow (undoes carving where you paint). Sizes S/M/L, turntable spin, Undo, New pumpkin. The tools are only in your hands while this tab is open, so reaching past the pumpkin on the other tabs can't nick it. |
+| **Stencils** | Eight classic patterns: Classic Jack, Fright Night, Boo!, Witch's Moon, Bat Swarm, Black Cat, Grinning Skull, Spider's Web. Picking one pounces a dotted guide onto the side of the pumpkin facing you. Trace the guide with the Knife on the Carve tab, or press **Auto-Carve**. |
 | **Light** | **Light it up!** carves a zig-zag lid, drops in a candle and turns the room to night. Five flame colours (Classic, Ghostly, Witchy, Blood, Spirit). Music toggle. |
-| **World** | **Your Room** (passthrough) or **Spooky Hollow** (fully immersive, revealed by an ember ring that spreads out from the pumpkin). Halloween decorations on/off, **Place on a surface**, and Night. |
+| **World** | **Your Room** (passthrough) or **Spooky Hollow** (fully immersive, revealed by an ember ring that spreads out from the pumpkin). Halloween decorations on/off, **Place on a surface**, Night, and the language toggle (English / 中文). |
 
 **Inputs**
 
@@ -69,17 +69,26 @@ The kitchen frames are screen captures from the PICO Emulator.</sub>
   tracking, the hand's aim ray is used instead. Look at the turntable rim and pinch-drag to
   spin it.
 - **Controllers:** point and pull the trigger to carve, press buttons, or spin the turntable.
-- **Placement:** pinch the glowing **Place on a surface** button in front of the turntable
-  (or *World → Place on a real surface*). The station then follows your aim across detected
-  surfaces. Tables take it directly. On the floor a tree-stump pedestal raises it to carving
-  height. Pinch to drop it, which creates a spatial anchor. At startup the app picks the
-  closest suitable table in front of you automatically.
+- **Placement:** pinch the glowing **Place on a surface** button floating above and behind
+  the pumpkin (or *World → Place on a real surface*). The station then follows your aim across
+  detected surfaces within 2.5 m of you. Farther spots, and surfaces less than 30 cm below
+  your eyes, show a red ring and are refused. Tables take it directly. On the floor a
+  tree-stump pedestal raises it to carving height. Pinch to drop it, which creates a spatial
+  anchor. At startup the app picks the closest suitable table in front of you automatically.
 - **PICO Emulator:** set the emulator's Interaction Mode to eye-hand. The mouse is your eyes
   and a click is a pinch, so click the panel, or click and drag on the pumpkin to carve. The
   simulated hand has no real fingers, so direct touch is off there. Controller mode works too.
 - **Night relight (passthrough):** a premultiplied night overlay dims the camera feed. The real
   surfaces under and around the pumpkin get candle light, the projected jack-o'-lantern face,
   and soft shadows. Candles, ghosts and bats float around the room.
+
+**Launch.** There's no Unity splash screen: the app switches passthrough on in its first frame
+and shows a small title card over your room while it looks for a table.
+
+**Languages.** English and Simplified Chinese (简体中文). The app follows the headset's system
+language (any Chinese locale picks Simplified Chinese), and *World → 中文 / English* switches
+and remembers the choice. The launcher label is 南瓜灯工坊 on Chinese systems. Force a
+language for testing with `-e lang zh` (or `-lang zh` in the Editor).
 
 Editor shortcuts: `1–6` tools, `Z` undo, `T` cycle stencil, `C` auto-carve, `L` candle,
 `N` night, `I` immersive, `P` placement. Mouse acts as gaze + pinch.
@@ -117,6 +126,15 @@ Other editor tools (menu **Pumpkin Carving**, or `-executeMethod`):
 - `SceneBuilder`: generates `Assets/PumpkinCarving/Scenes/PumpkinCarving.unity`
 - `RenderStudio.RenderAllBatch`: look-dev stills in `Screenshots/studio/`
 - `RenderStudio.RenderAppIconBatch`: renders and assigns `Branding/AppIcon.png`
+- `FontBuilder.BuildCjkBatch`: re-bakes the Simplified Chinese glyph subset (see below)
+
+**Chinese text.** UI strings live in `Runtime/UI/Loc.cs`, keyed by their English text. The
+Chinese glyphs come from a static TextMeshPro subset (`Fonts/NotoSansSC SDF.asset`, Noto Sans
+CJK SC, OFL) that is a fallback of both UI fonts and holds only the characters the strings use.
+After adding or changing Chinese strings, put `NotoSansCJK-Regular.ttc` in `FontSources/`
+(git-ignored; copy it from any Android device's `/system/fonts` or the Noto CJK release) and
+rebuild. Release builds re-bake the subset automatically when the source is present, and fail
+with the missing characters listed when it isn't.
 
 ## Testing
 
@@ -141,7 +159,8 @@ light-up only), `hollow`, `planes` (draws the detected plane outlines over passt
 validate the spatial frame), `probe` (logs every input channel twice a second for 15 minutes
 while you use the app normally; `adb logcat | grep Probe`), `zfight` and `lathes` (Editor
 close-ups of the turntable on its support and of the lathe-built props, for rendering
-regressions), and `film` (Editor only, see below).
+regressions), `checks` (Editor regressions for the Carve-tab-only tools, the Place handle,
+out-of-reach drops and the Chinese UI), and `film` (Editor only, see below).
 
 ### Recording the walkthrough
 
@@ -161,7 +180,7 @@ Docs/make-media.sh /tmp/carve-film
 
 All of the content is in `Assets/PumpkinCarving` and generated procedurally at runtime: pumpkin
 meshes, textures, tools, UI, audio and the Hollow. There are no imported art assets apart from
-two OFL fonts.
+OFL fonts (two Latin fonts and a Noto Sans CJK SC subset).
 
 - `Runtime/Pumpkin`: analytic pumpkin shape. Carving lives in a 2048×1024 mask (cut / depth /
   stencil guide) rendered with parallax-occlusion through the wall thickness. Islands that are

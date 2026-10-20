@@ -105,9 +105,11 @@ namespace PumpkinCarving.EditorTools
             PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Low);
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetIl2CppCompilerConfiguration(android, Il2CppCompilerConfiguration.Release);
+            // No Unity splash: in a headset it's a black void between the system loading screen and
+            // your room (optional on every plan since Unity 6). The app turns passthrough on first thing.
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.03f, 0.02f, 0.05f);
-            PlayerSettings.SplashScreen.unityLogoStyle = PlayerSettings.SplashScreen.UnityLogoStyle.LightOnDark;
-            PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Dolly;
             EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
 
             // Both input backends: the PICO SDK debugger and some samples still call UnityEngine.Input.

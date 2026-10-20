@@ -30,6 +30,10 @@ namespace PumpkinCarving.EditorTools
             try
             {
                 ProjectConfigurator.ConfigureAll();
+                FontBuilder.EnsureCjk();
+                string missing = FontBuilder.MissingCjkGlyphs();
+                if (missing.Length > 0)
+                    throw new Exception("Chinese UI text needs glyphs the baked font lacks: " + missing + " (put the CJK source font in FontSources/, see FontBuilder)");
                 AssetRegistryBuilder.Rebuild();
                 if (!File.Exists(SceneBuilder.ScenePath)) SceneBuilder.Build();
                 ConfigureSigning(!development);

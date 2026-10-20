@@ -35,3 +35,6 @@ crashlytics-buildid.txt
 
 # Release signing (never commit)
 /Keystore/
+
+# Large source fonts used to bake TMP subsets (see README)
+/FontSources/

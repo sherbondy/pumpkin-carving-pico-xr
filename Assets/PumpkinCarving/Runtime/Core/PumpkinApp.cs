@@ -24,7 +24,7 @@ namespace PumpkinCarving
         public CarvingPanel Panel { get; private set; }
         public EnvironmentDirector Environment { get; private set; }
         public PlacementController Placement { get; private set; }
-        /// <summary>"Place" button riding on the front of the station, so moving it is always one pinch away.</summary>
+        /// <summary>"Place" button floating above and behind the pumpkin, so moving it is always one pinch away.</summary>
         public UIButton3D PlaceHandle { get; private set; }
         public LightingRig Rig { get; private set; }
         public bool Ready { get; private set; }
@@ -38,6 +38,11 @@ namespace PumpkinCarving
         {
             Instance = this;
             Application.targetFrameRate = -1;
+            // Your room straight away: passthrough on from the first frame, not once the station is
+            // set up (finding a table can take a few seconds).
+            if (!Application.isEditor && XRGeneralSettings.Instance != null && XRGeneralSettings.Instance.Manager != null
+                && XRGeneralSettings.Instance.Manager.activeLoader != null)
+                PicoPlatform.EnablePassthroughEarly();
         }
 
         IEnumerator Start()
@@ -52,6 +57,10 @@ namespace PumpkinCarving
 #if ENABLE_PICO_XR_SDK
             if (OnDevice) PicoEventGuard.Install();
 #endif
+            // Present a first frame (passthrough and a title card) before the setup below, which
+            // blocks for a while (starting plane detection alone can take most of a second).
+            var loading = LoadingCard.Show(transform, Head);
+            yield return null;
             Platform = OnDevice ? new PicoPlatform(trackingSpace, Head) : (IXRPlatform)new EditorPlatform(transform);
             if (!OnDevice) gameObject.AddComponent<EditorCameraRig>().Init(Head);
             Debug.Log($"[PumpkinApp] Platform: {Platform.Name} (device={OnDevice}) Unity {Application.unityVersion}");
@@ -71,8 +80,10 @@ namespace PumpkinCarving
             Auto.Init(Carving);
             Placement = gameObject.AddComponent<PlacementController>();
             Placement.Init(Bench, Input, Head);
-            Placement.ActiveChanged += a => Carving.Active = !a;
+            Placement.ActiveChanged += a => UpdateCarvingActive();
             Placement.Placed += () => Panel?.Flash("Placed! It's anchored to your room now.", 4f);
+            Placement.Rejected += msg => Panel?.Flash(msg, 3f);
+            Carving.BlockedAttempt += OnBlockedCarve;
 
             // Wait for a valid head pose before placing things relative to it. Position can arrive a
             // few frames before orientation (the emulator reports identity rotation at first), and a
@@ -98,6 +109,8 @@ namespace PumpkinCarving
             PlaceHandle.OnClick = TogglePlacement;
 
             Ready = true;
+            UpdateCarvingActive();
+            loading.Dismiss();
             Environment.StartAmbience();
             AudioDirector.Instance?.Play(Sfx.Chime, Bench.PumpkinCenter, 1f, 0.6f);
             CarveFX.Instance?.Sparkle(Bench.PumpkinCenter + Vector3.up * 0.15f, 30);
@@ -202,7 +215,7 @@ namespace PumpkinCarving
             if (Bench.Pumpkin == null || Auto.Running) return;
             m_PendingDesign = d;
             StartCoroutine(Auto.Transfer(Bench.Pumpkin, d, FrontUV()));
-            Panel.Flash($"\"{d.Name}\" transferred. Auto-Carve it, or trace the dots with the Knife!", 6f);
+            Panel.Flash(Loc.Format("\"{0}\" transferred. Auto-Carve it, or trace the dots with the Knife on the Carve tab!", Loc.Tr(d.Name)), 6f);
         }
 
         public void AutoCarveCurrent()
@@ -312,7 +325,24 @@ namespace PumpkinCarving
             t.localScale = s;
         }
 
-        public void OnTabChanged(CarvingPanel.Tab t) { }
+        public void OnTabChanged(CarvingPanel.Tab t) => UpdateCarvingActive(t);
+
+        /// <summary>The tools are only in your hands on the Carve tab (and never while placing), so
+        /// reaching past the pumpkin for another tab's buttons can't nick it.</summary>
+        void UpdateCarvingActive(CarvingPanel.Tab? tab = null)
+        {
+            if (Carving == null) return;
+            var t = tab ?? (Panel != null ? Panel.CurrentTab : CarvingPanel.Tab.Carve);
+            Carving.Active = t == CarvingPanel.Tab.Carve && (Placement == null || !Placement.Active);
+        }
+
+        void OnBlockedCarve()
+        {
+            if (Ready && !Placement.Active && Panel.CurrentTab != CarvingPanel.Tab.Carve)
+                Panel.Flash("Open the Carve tab to pick up your tools.", 3f);
+        }
+
+        bool m_HandlePlaced;
 
         void UpdatePlaceHandle()
         {
@@ -322,10 +352,33 @@ namespace PumpkinCarving
             bool lit = Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit;
             bool show = !Placement.Active && !Bench.Busy && !lit && Environment.Mode == WorldMode.Passthrough && !Environment.Transitioning;
             if (PlaceHandle.gameObject.activeSelf != show) PlaceHandle.gameObject.SetActive(show);
-            if (!show) return;
-            var pose = Bench.FrontHandlePose;
-            PlaceHandle.transform.SetLocalPositionAndRotation(pose.position, pose.rotation);
+            if (!show) { m_HandlePlaced = false; return; }
+            // Above and behind the pumpkin as you see it: in view, but clear of your hands while you
+            // carve or spin the turntable (a gaze past the pumpkin's top drops below it, too).
+            var head = Head.transform.position;
+            var center = Bench.PumpkinCenter;
+            var away = center - head;
+            away.y = 0f;
+            away = away.sqrMagnitude > 1e-4f ? away.normalized : Bench.transform.forward;
+            var pos = center + away * 0.1f;
+            pos.y = PumpkinTop() + 0.1f;
+            var rot = Quaternion.LookRotation(pos - head, Vector3.up);
+            var t = PlaceHandle.transform;
+            if (!m_HandlePlaced) { t.SetPositionAndRotation(pos, rot); m_HandlePlaced = true; }
+            else
+            {
+                float k = MathUtil.Damp(6f, Time.deltaTime);
+                t.SetPositionAndRotation(Vector3.Lerp(t.position, pos, k), Quaternion.Slerp(t.rotation, rot, k));
+            }
             PlaceHandle.Pulse = Bench.PlacedByUser ? 0.15f : 0.6f;
+        }
+
+        /// <summary>World height of the stem tip (or the turntable when there's no pumpkin).</summary>
+        float PumpkinTop()
+        {
+            var p = Bench.Pumpkin;
+            if (p == null) return Bench.PumpkinCenter.y + 0.2f;
+            return p.StemPivot.position.y + p.Shape.Params.stemLength * p.transform.lossyScale.y;
         }
 
         public string ContextHint()
@@ -351,6 +404,7 @@ namespace PumpkinCarving
         void Update()
         {
             if (!Ready) return;
+            UpdateCarvingActive();
             UpdatePlaceHandle();
             var kb = Keyboard.current;
             if (kb == null) return;

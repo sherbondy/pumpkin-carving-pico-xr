@@ -38,6 +38,8 @@ namespace PumpkinCarving
         public bool Active { get; set; } = true;
         public event Action<CarveTool> ToolChanged;
         public event Action StrokeFinished;
+        /// <summary>Someone tried to carve while the tools are put away (<see cref="Active"/> false).</summary>
+        public event Action BlockedAttempt;
         public int StrokeCount { get; private set; }
 
         sealed class Stroke
@@ -113,6 +115,7 @@ namespace PumpkinCarving
 
         internal void OnRaySelect(Pointer p, in RaycastHit hit)
         {
+            if (!Active && !Locked) Blocked();
             if (!CanCarve || m_Strokes.ContainsKey(p)) return;
             Begin(p, hit.textureCoord, false, 0f);
         }
@@ -154,6 +157,7 @@ namespace PumpkinCarving
             if (!CanCarve)
             {
                 if (m_Strokes.Count > 0) EndAll();
+                if (!Active && !Locked && Target != null) CheckBlockedTouch();
                 return;
             }
             float thickness = Target.Shape.Thickness * Target.transform.lossyScale.x;
@@ -179,6 +183,26 @@ namespace PumpkinCarving
                 {
                     Begin(p, uv, true, pen);
                 }
+            }
+        }
+
+        float m_LastBlocked = -10f;
+
+        void Blocked()
+        {
+            if (Time.time - m_LastBlocked < 4f) return;
+            m_LastBlocked = Time.time;
+            BlockedAttempt?.Invoke();
+        }
+
+        void CheckBlockedTouch()
+        {
+            float thickness = Target.Shape.Thickness * Target.transform.lossyScale.x;
+            foreach (var p in m_Input.All)
+            {
+                if (!p.Active || !p.HasTip || p.Captured != null) continue;
+                float pen = Target.Penetration(p.Tip, out _);
+                if (pen > 0.004f && pen < thickness + 0.035f) { Blocked(); return; }
             }
         }
 

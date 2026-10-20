@@ -11,8 +11,9 @@ namespace PumpkinCarving
     ///   Carve    – tools, size/depth, stamp shapes, spin
     ///   Stencils – classic patterns: transfer onto the pumpkin, then auto-carve or trace by hand
     ///   Light    – light / blow out the candle, flame colours, night mode, music
-    ///   World    – your room vs. Spooky Hollow, night relight, decorations, placement
+    ///   World    – your room vs. Spooky Hollow, night relight, decorations, placement, language
     /// Every control works by fingertip poke, eye gaze + pinch, controller ray or mouse.
+    /// Text is written in English and shown through <see cref="Loc"/>.
     /// </summary>
     public sealed class CarvingPanel : MonoBehaviour
     {
@@ -31,7 +32,7 @@ namespace PumpkinCarving
         readonly List<UIButton3D> m_StencilCards = new List<UIButton3D>();
         readonly List<UIButton3D> m_FlameButtons = new List<UIButton3D>();
         GameObject m_DepthRow, m_StampRow;
-        UIButton3D m_LightButton, m_NightButton, m_WorldNightButton, m_MusicButton, m_RoomButton, m_HollowButton, m_DecorButton, m_PlaceButton, m_AutoButton, m_ClearButton, m_UndoButton;
+        UIButton3D m_LightButton, m_NightButton, m_WorldNightButton, m_MusicButton, m_RoomButton, m_HollowButton, m_DecorButton, m_LangButton, m_PlaceButton, m_AutoButton, m_ClearButton, m_UndoButton;
         TextMeshPro m_Hint, m_SizeLabel, m_DepthLabel, m_StencilStatus;
         string m_HintOverride;
         float m_HintUntil;
@@ -335,16 +336,23 @@ namespace PumpkinCarving
             m_HollowButton.transform.localPosition = new Vector3(-left - half / 2f, -0.031f, 0f);
             m_HollowButton.OnClick = () => m_App.Environment.SetMode(WorldMode.Immersive);
 
-            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(half, 0.03f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
-            m_DecorButton.transform.localPosition = new Vector3(left + half / 2f, -0.078f, 0f);
+            float third = (inner - 0.012f) / 3f;
+            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(third, 0.03f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
+            m_DecorButton.transform.localPosition = new Vector3(left + third / 2f, -0.078f, 0f);
             m_DecorButton.OnClick = () => m_App.Environment.SetDecorations(!m_App.Environment.Decorations);
-            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(half, 0.03f), "Night", IconFactory.Get("moon"), 0.0105f, true);
-            m_WorldNightButton.transform.localPosition = new Vector3(-left - half / 2f, -0.078f, 0f);
+            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(third, 0.03f), "Night", IconFactory.Get("moon"), 0.0105f, true);
+            m_WorldNightButton.transform.localPosition = new Vector3(0f, -0.078f, 0f);
             m_WorldNightButton.OnClick = () => m_App.ToggleNight();
+            // Named in the language it switches to, so it's findable whichever one you can read.
+            m_LangButton = UIButton3D.Create(page, "Language", new Vector2(third, 0.03f), LanguageLabel(), IconFactory.Get("globe"), 0.0105f, true);
+            m_LangButton.transform.localPosition = new Vector3(-left - third / 2f, -0.078f, 0f);
+            m_LangButton.OnClick = () => Loc.Set(Loc.Chinese ? Language.English : Language.ChineseSimplified);
 
             var tip = UIText.Make(page, "Set your pumpkin on a real table or the floor, relight your room for Halloween night, or step through the portal into Spooky Hollow.", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, inner);
             tip.transform.localPosition = new Vector3(0f, -0.11f, 0f);
         }
+
+        static string LanguageLabel() => Loc.Chinese ? "English" : "中文";
 
         /// <summary>Orange call-to-action look with a breathing glow; turns green while active.</summary>
         public static void StylePrimary(UIButton3D b)
@@ -409,6 +417,7 @@ namespace PumpkinCarving
             RefreshStencils();
         }
 
+        /// <summary>Shows <paramref name="hint"/> (English, or already translated) in the hint line for a while.</summary>
         public void Flash(string hint, float seconds)
         {
             m_HintOverride = hint;
@@ -445,9 +454,9 @@ namespace PumpkinCarving
             m_ClearButton.Interactable = hasPattern && !m_App.Auto.Running;
             if (m_StencilStatus != null)
             {
-                m_StencilStatus.text = m_App.Auto != null && m_App.Auto.Running ? "Carving... tap Auto-Carve again to finish instantly." :
-                    hasPattern ? "Pattern transferred! Auto-Carve it, or trace the dots yourself with the Knife." :
-                    "Pick a pattern to transfer it onto your pumpkin.";
+                m_StencilStatus.text = Loc.Tr(m_App.Auto != null && m_App.Auto.Running ? "Carving... tap Auto-Carve again to finish instantly." :
+                    hasPattern ? "Pattern transferred! Auto-Carve it, or trace the dots with the Knife on the Carve tab." :
+                    "Pick a pattern to transfer it onto your pumpkin.");
             }
             if (m_App.Auto != null && m_App.Auto.Running)
             {
@@ -476,6 +485,7 @@ namespace PumpkinCarving
             m_HollowButton.SetToggled(env.Mode == WorldMode.Immersive);
             m_DecorButton.SetToggled(env.Decorations);
             m_WorldNightButton.SetToggled(env.Night);
+            m_LangButton.SetLabel(LanguageLabel());
             bool placing = m_App.Placement != null && m_App.Placement.Active;
             m_PlaceButton.SetToggled(placing);
             m_PlaceButton.SetLabel(!placing ? "Place on a real surface"
@@ -487,7 +497,7 @@ namespace PumpkinCarving
         void Update()
         {
             // Hint line.
-            string hint = Time.time < m_HintUntil ? m_HintOverride : m_App.ContextHint();
+            string hint = Loc.Tr(Time.time < m_HintUntil ? m_HintOverride : m_App.ContextHint());
             if (m_Hint.text != hint) m_Hint.text = hint;
             m_UndoButton.Interactable = m_App.Carving != null && m_App.Carving.Target != null && m_App.Carving.Target.Canvas.CanUndo;
 

@@ -7,12 +7,23 @@ namespace PumpkinCarving
     /// "Place" mode: the whole carving station follows your gaze / ray across real surfaces.
     /// Tables take it directly; on the floor a tree-stump pedestal raises it to carving height.
     /// Pinch / trigger / click to drop it, which also creates a spatial anchor.
+    /// Only spots within a couple of steps count: a ray grazing the floor or a far counter would
+    /// otherwise fling the station across the room. Out-of-range spots show a red ring.
     /// </summary>
     public sealed class PlacementController : MonoBehaviour
     {
         public bool Active { get; private set; }
         public event Action<bool> ActiveChanged;
         public event Action Placed;
+        /// <summary>A drop was refused; the argument is the (English) reason to show.</summary>
+        public event Action<string> Rejected;
+
+        /// <summary>Farthest drop point, measured flat from your head (m).</summary>
+        public const float MaxReach = 2.5f;
+        /// <summary>Surfaces must be at least this far below your eyes (shelves, fridge tops).</summary>
+        const float k_MinBelowEyes = 0.3f;
+        /// <summary>A pinch drags the hand ray a little, so the drop uses where it pointed just before.</summary>
+        const float k_PinchLookBack = 0.1f;
 
         Workbench m_Bench;
         InputHub m_Input;
@@ -23,7 +34,16 @@ namespace PumpkinCarving
         Quaternion m_TargetRot;
         float m_TargetPedestal;
         bool m_TargetReal, m_HasTarget;
+        string m_Invalid;
         float m_StartTime;
+
+        /// <summary>Why the current aim point can't take the station (null when it can, or nothing is hit).</summary>
+        public string Invalid => m_Invalid;
+        public bool HasTarget => m_HasTarget;
+
+        struct Sample { public float Time; public Vector3 Pos; public Quaternion Rot; public float Pedestal; }
+        readonly Sample[] m_History = new Sample[16];
+        int m_HistoryCount, m_HistoryHead;
 
         public void Init(Workbench bench, InputHub input, Camera head)
         {
@@ -67,6 +87,8 @@ namespace PumpkinCarving
             m_Bench.ReleaseAnchor();
             m_StartTime = Time.time;
             m_HasTarget = false;
+            m_Invalid = null;
+            m_HistoryCount = 0;
             m_Reticle.gameObject.SetActive(true);
             AudioDirector.Instance?.PlayUI(Sfx.Whoosh, 1.3f, 0.4f);
             ActiveChanged?.Invoke(true);
@@ -95,45 +117,86 @@ namespace PumpkinCarving
             if (!Active) return;
             var p = AimPointer();
             Ray ray = p != null ? p.Ray : new Ray(m_Head.transform.position, m_Head.transform.forward);
+            var head = m_Head.transform.position;
+            m_HasTarget = false;
+            m_Invalid = null;
             if (SurfaceManager.Instance != null && SurfaceManager.Instance.Raycast(ray, out var hit, out var surface)
                 && Vector3.Dot(hit.normal, Vector3.up) > 0.8f)
             {
-                m_HasTarget = true;
-                m_TargetPos = hit.point;
-                var toUser = m_Head.transform.position - hit.point;
+                var toUser = head - hit.point;
                 toUser.y = 0f;
+                if (toUser.magnitude > MaxReach) m_Invalid = "Too far away. Pick a spot within a couple of steps.";
+                else if (hit.point.y > head.y - k_MinBelowEyes) m_Invalid = "Too high. Pick a table or the floor.";
                 // The pumpkin's carved face (u = 0.75 → -Z) looks towards you.
-                m_TargetRot = toUser.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(-toUser.normalized, Vector3.up) : Quaternion.identity;
+                var rot = toUser.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(-toUser.normalized, Vector3.up) : Quaternion.identity;
                 bool isFloor = surface.Kind == SurfaceKind.Floor || hit.point.y < 0.25f;
-                m_TargetReal = true;
-                m_TargetPedestal = isFloor ? Mathf.Clamp(m_Head.transform.position.y - 0.72f, 0.5f, 1.0f) : 0f;
                 m_Reticle.position = hit.point + Vector3.up * 0.004f;
-                m_Reticle.rotation = m_TargetRot;
+                m_Reticle.rotation = rot;
                 m_Reticle.gameObject.SetActive(true);
-                m_ReticleMat.SetColor("_Color", isFloor ? new Color(0.6f, 1f, 0.7f) : new Color(1f, 0.6f, 0.15f));
-                // Preview: the bench hovers above the spot.
-                m_Bench.SetPedestal(m_TargetPedestal, true);
-                var hover = hit.point + Vector3.up * (0.06f + Mathf.Sin(Time.time * 4f) * 0.01f);
-                m_Bench.transform.SetPositionAndRotation(Vector3.Lerp(m_Bench.transform.position, hover, MathUtil.Damp(12f, Time.deltaTime)),
-                    Quaternion.Slerp(m_Bench.transform.rotation, m_TargetRot, MathUtil.Damp(10f, Time.deltaTime)));
+                m_ReticleMat.SetColor("_Color", m_Invalid != null ? new Color(1f, 0.22f, 0.18f) : isFloor ? new Color(0.6f, 1f, 0.7f) : new Color(1f, 0.6f, 0.15f));
+                if (m_Invalid == null)
+                {
+                    m_HasTarget = true;
+                    m_TargetPos = hit.point;
+                    m_TargetRot = rot;
+                    m_TargetReal = true;
+                    m_TargetPedestal = isFloor ? Mathf.Clamp(head.y - 0.72f, 0.5f, 1.0f) : 0f;
+                    Record();
+                    // Preview: the bench hovers above the spot (out of range, it waits where it was).
+                    m_Bench.SetPedestal(m_TargetPedestal, true);
+                    var hover = hit.point + Vector3.up * (0.06f + Mathf.Sin(Time.time * 4f) * 0.01f);
+                    m_Bench.transform.SetPositionAndRotation(Vector3.Lerp(m_Bench.transform.position, hover, MathUtil.Damp(12f, Time.deltaTime)),
+                        Quaternion.Slerp(m_Bench.transform.rotation, m_TargetRot, MathUtil.Damp(10f, Time.deltaTime)));
+                }
             }
             else
             {
-                m_HasTarget = false;
                 m_Reticle.gameObject.SetActive(false);
             }
 
             // A pinch on a panel button (e.g. "Cancel") is for the button, not a drop point.
             bool overUI = p != null && (p.Hover is UIButton3D || p.Captured is UIButton3D);
             bool confirm = p != null && p.SelectDown && !overUI && Time.time - m_StartTime > 0.4f;
-            if (confirm && m_HasTarget)
+            if (!confirm) return;
+            if (TryDropPoint(out var drop))
             {
-                m_Bench.PlaceAt(m_TargetPos, m_TargetRot, m_TargetPedestal, m_TargetReal, true);
+                m_Bench.PlaceAt(drop.Pos, drop.Rot, drop.Pedestal, m_TargetReal, true);
                 Active = false;
                 m_Reticle.gameObject.SetActive(false);
                 ActiveChanged?.Invoke(false);
                 Placed?.Invoke();
             }
+            else if (m_Invalid != null)
+            {
+                AudioDirector.Instance?.PlayUI(Sfx.Undo, 0.8f, 0.5f);
+                Rejected?.Invoke(m_Invalid);
+            }
+        }
+
+        void Record()
+        {
+            m_History[m_HistoryHead] = new Sample { Time = Time.time, Pos = m_TargetPos, Rot = m_TargetRot, Pedestal = m_TargetPedestal };
+            m_HistoryHead = (m_HistoryHead + 1) % m_History.Length;
+            m_HistoryCount = Mathf.Min(m_HistoryCount + 1, m_History.Length);
+        }
+
+        /// <summary>
+        /// The valid spot aimed at just before the pinch began (the pinch itself tugs a hand ray
+        /// down), else the current one. Nothing valid in the last half second → no drop.
+        /// </summary>
+        bool TryDropPoint(out Sample drop)
+        {
+            drop = default;
+            bool found = false;
+            for (int i = 0; i < m_HistoryCount; i++)
+            {
+                var s = m_History[(m_HistoryHead - 1 - i + m_History.Length) % m_History.Length];
+                if (Time.time - s.Time > 0.5f) break;
+                drop = s;
+                found = true;
+                if (Time.time - s.Time >= k_PinchLookBack) break;
+            }
+            return found && (m_HasTarget || m_Invalid == null);
         }
     }
 }

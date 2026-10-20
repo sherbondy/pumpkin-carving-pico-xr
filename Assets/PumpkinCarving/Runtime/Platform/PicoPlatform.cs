@@ -553,6 +553,18 @@ namespace PumpkinCarving
             return m_GazeValid;
         }
 
+        /// <summary>
+        /// Passthrough on before the app has built anything, so launch goes from the system loading
+        /// screen straight into your room instead of a black void.
+        /// </summary>
+        public static void EnablePassthroughEarly()
+        {
+#if ENABLE_PICO_XR_SDK
+            try { PXR_Manager.EnableVideoSeeThrough = true; }
+            catch (Exception e) { Debug.LogWarning("[PicoPlatform] Early VST failed: " + e.Message); }
+#endif
+        }
+
         public void SetPassthrough(bool on)
         {
             PassthroughEnabled = on;

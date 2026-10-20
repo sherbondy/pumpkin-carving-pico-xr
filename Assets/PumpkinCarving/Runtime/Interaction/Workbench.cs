@@ -33,6 +33,7 @@ namespace PumpkinCarving
         int m_AnchorStable;
         int m_AnchorGlitches;
         Pose m_BenchInAnchor;   // bench pose expressed in the anchor's frame
+        int m_AnchorGen;        // bumps on every create/release, so a late callback can't revive a stale anchor
         int m_Seed = 7;
 
         // Spin drag state.
@@ -370,9 +371,6 @@ namespace PumpkinCarving
         /// <summary>True once the user has put the station somewhere themselves (not the automatic start spot).</summary>
         public bool PlacedByUser { get; private set; }
 
-        /// <summary>Local pose for the "Place" handle: just in front of the turntable, tilted towards the user.</summary>
-        public Pose FrontHandlePose => new Pose(new Vector3(0f, PedestalHeight + 0.012f, -(TurntableRadius + 0.075f)), Quaternion.Euler(40f, 0f, 0f));
-
         public void PlaceAt(Vector3 position, Quaternion yaw, float pedestal, bool realSurface, bool animate)
         {
             if (animate) PlacedByUser = true;
@@ -419,6 +417,7 @@ namespace PumpkinCarving
             m_Anchor = null;
             m_AnchorBound = false;
             m_AnchorStable = 0;
+            m_AnchorGen++;
         }
 
         void CreateAnchor()
@@ -431,7 +430,12 @@ namespace PumpkinCarving
             m_AnchorStable = 0;
             m_AnchorGlitches = 0;
             m_LastAnchorPose = default;
-            platform.CreateAnchor(new Pose(transform.position, transform.rotation), a => m_Anchor = a);
+            int gen = ++m_AnchorGen;
+            platform.CreateAnchor(new Pose(transform.position, transform.rotation), a =>
+            {
+                if (gen == m_AnchorGen) m_Anchor = a;
+                else if (a != null) platform.DestroyAnchor(a);
+            });
         }
 
         // ---- Light up ------------------------------------------------------------------------------------

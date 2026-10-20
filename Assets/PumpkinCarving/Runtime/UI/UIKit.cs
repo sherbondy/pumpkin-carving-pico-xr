@@ -186,6 +186,15 @@ namespace PumpkinCarving
                     return p => Mathf.Min(Circle(p, new Vector2(0, -0.25f), 0.42f),
                         Mathf.Min(Mathf.Min(Seg(p, new Vector2(-0.3f, 0f), new Vector2(-0.38f, 0.62f), 0.1f), Seg(p, new Vector2(-0.08f, 0.05f), new Vector2(-0.1f, 0.78f), 0.1f)),
                             Mathf.Min(Seg(p, new Vector2(0.14f, 0.05f), new Vector2(0.16f, 0.72f), 0.1f), Seg(p, new Vector2(0.34f, -0.05f), new Vector2(0.4f, 0.5f), 0.09f))));
+                case "globe":
+                    return p =>
+                    {
+                        var e = new Vector2(p.x / 0.3f, p.y / 0.62f);
+                        float meridian = Mathf.Abs(e.magnitude - 1f) * 0.3f - 0.065f;
+                        float rim = Ring(p, Vector2.zero, 0.62f, 0.075f);
+                        float lines = Mathf.Min(Seg(p, new Vector2(-0.6f, 0f), new Vector2(0.6f, 0f), 0.06f), Seg(p, new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), 0.06f));
+                        return Mathf.Min(Mathf.Min(rim, meridian), lines);
+                    };
                 case "candle":
                     return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.25f, -0.8f), new Vector2(0.25f, -0.8f), new Vector2(0.25f, 0.15f), new Vector2(-0.25f, 0.15f) }),
                         Mathf.Min(Circle(new Vector2(p.x, (p.y - 0.45f) * 0.6f), Vector2.zero, 0.14f), Seg(p, new Vector2(0, 0.15f), new Vector2(0, 0.3f), 0.04f)));
@@ -197,8 +206,10 @@ namespace PumpkinCarving
 
     public static class UIText
     {
+        /// <param name="text">English text; shown translated (<see cref="Loc"/>) and re-translated when the
+        /// language changes unless <paramref name="localize"/> is false (the caller manages it).</param>
         public static TextMeshPro Make(Transform parent, string text, float height, Color color, bool title = false,
-            TextAlignmentOptions align = TextAlignmentOptions.Center, float width = 0.2f)
+            TextAlignmentOptions align = TextAlignmentOptions.Center, float width = 0.2f, bool localize = true)
         {
             var go = new GameObject("Text");
             go.transform.SetParent(parent, false);
@@ -206,7 +217,8 @@ namespace PumpkinCarving
             var assets = PumpkinAssets.Instance;
             var font = title ? assets?.titleFont : assets?.bodyFont;
             if (font != null) tmp.font = font;
-            tmp.text = text;
+            tmp.text = Loc.Tr(text);
+            if (localize && !string.IsNullOrEmpty(text)) Loc.OnChanged(tmp, () => tmp.text = Loc.Tr(text));
             // TextMeshPro (3D): fontSize 10 is ~1 world unit tall, so height (m) * 10.
             tmp.fontSize = height * 10f / 0.72f;
             tmp.color = color;
@@ -217,7 +229,33 @@ namespace PumpkinCarving
             tmp.renderer.shadowCastingMode = ShadowCastingMode.Off;
             tmp.renderer.receiveShadows = false;
             tmp.sortingOrder = 10;
+            go.AddComponent<FallbackGlyphKeeper>();
             return tmp;
+        }
+    }
+
+    /// <summary>
+    /// TextMeshPro hides a text's fallback-font sub-meshes when its main renderer goes out of view and
+    /// shows them again when that renderer comes back. A label drawn entirely from the fallback (all
+    /// Chinese) has an empty main mesh that never comes back, so its glyphs would vanish for good the
+    /// first time you looked away. Unity still culls the sub-meshes itself.
+    /// </summary>
+    [RequireComponent(typeof(TextMeshPro))]
+    public sealed class FallbackGlyphKeeper : MonoBehaviour
+    {
+        TextMeshPro m_Text;
+
+        void Awake() => m_Text = GetComponent<TextMeshPro>();
+
+        void LateUpdate()
+        {
+            if (m_Text == null || !m_Text.renderer.enabled) return;
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                if (!transform.GetChild(i).TryGetComponent<TMP_SubMesh>(out var sub)) continue;
+                var r = sub.renderer;
+                if (r != null && !r.enabled) r.enabled = true;
+            }
         }
     }
 
@@ -333,8 +371,10 @@ namespace PumpkinCarving
             }
             if (!string.IsNullOrEmpty(label))
             {
-                b.Label = UIText.Make(b.m_Visual, label, textHeight, UITheme.Text, false, TextAlignmentOptions.Capline, size.x * 0.94f);
+                b.Label = UIText.Make(b.m_Visual, label, textHeight, UITheme.Text, false, TextAlignmentOptions.Capline, size.x * 0.94f, false);
                 b.m_FontSize = b.Label.fontSize;
+                b.m_LabelKey = label;
+                Loc.OnChanged(b, () => b.ApplyLabel(true));
             }
             b.Layout();
             b.Surface.Apply();
@@ -343,6 +383,7 @@ namespace PumpkinCarving
 
         float m_TextHeight, m_FontSize;
         bool m_Inline, m_IconRight;
+        string m_LabelKey;
 
         /// <summary>Positions icon and label. Labels are centred on their cap height, so they sit in the
         /// optical middle regardless of descenders.</summary>
@@ -378,8 +419,10 @@ namespace PumpkinCarving
                 Label.alignment = TextAlignmentOptions.Capline;
                 Label.rectTransform.sizeDelta = new Vector2(textW + 0.004f, size.y);
                 Label.transform.localPosition = new Vector3(textX, 0f, -0.0015f);
+                return;
             }
-            else if (icon != null)
+            FitLabel();
+            if (icon != null)
             {
                 // Icon above the label; centre the pair vertically.
                 float iconH = Mathf.Min(size.y * 0.5f, size.x * 0.6f);
@@ -400,11 +443,30 @@ namespace PumpkinCarving
             Refresh();
         }
 
+        /// <summary>Sets the label from its English text (translated here).</summary>
         public void SetLabel(string s)
         {
-            if (Label == null || Label.text == s) return;
-            Label.text = s;
-            if (m_Inline) Layout();
+            if (Label == null || m_LabelKey == s) return;
+            m_LabelKey = s;
+            ApplyLabel(false);
+        }
+
+        void ApplyLabel(bool force)
+        {
+            string text = Loc.Tr(m_LabelKey);
+            if (Label == null || (!force && Label.text == text)) return;
+            Label.text = text;
+            // Stacked labels keep their position (some callers move them); only the size adapts.
+            if (m_Inline) Layout(); else FitLabel();
+        }
+
+        /// <summary>One line, shrunk if it would overflow (translations run longer or shorter than English).</summary>
+        void FitLabel()
+        {
+            Label.enableWordWrapping = false;
+            Label.fontSize = m_FontSize;
+            float fit = m_Size.x * 0.88f, w = Label.GetPreferredValues(Label.text).x;
+            if (w > fit) Label.fontSize = m_FontSize * fit / w;
         }
 
         public void SetIcon(Texture t)
