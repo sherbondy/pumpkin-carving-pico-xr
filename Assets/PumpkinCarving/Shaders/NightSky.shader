@@ -14,6 +14,7 @@ Shader "PumpkinCarving/NightSky"
         _MoonSize ("Moon Size", Float) = 0.05
         _Clouds ("Cloud Amount", Range(0, 1)) = 0.55
         _Blood ("Blood Moon", Range(0, 1)) = 0
+        [NoScaleOffset] _CloudTex ("Clouds (baked, tiling)", 2D) = "black" {}
     }
 
     SubShader
@@ -32,6 +33,8 @@ Shader "PumpkinCarving/NightSky"
             #pragma multi_compile_instancing
             #include "PumpkinCommon.hlsl"
 
+            TEXTURE2D(_CloudTex);
+            SAMPLER(sampler_CloudTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _MoonDir, _Zenith, _Mid, _Horizon, _Glow, _MoonColor;
                 float _MoonSize, _Clouds, _Blood;
@@ -96,7 +99,7 @@ Shader "PumpkinCarving/NightSky"
                 // Stars (fewer near the horizon and the moon).
                 float moonDist = acos(saturate(dot(d, md)));
                 float starMask = smoothstep(0.02, 0.2, up) * smoothstep(0.25, 0.6, moonDist);
-                float st = Stars(d, 180.0, 0.93) + Stars(d, 420.0, 0.965) * 0.6;
+                float st = starMask > 0.0 ? Stars(d, 180.0, 0.93) : 0.0;
                 sky += float3(0.85, 0.9, 1.0) * st * starMask * 1.6;
 
                 // Moon disc with craters, and its halo.
@@ -120,7 +123,7 @@ Shader "PumpkinCarving/NightSky"
                 if (up > 0.0)
                 {
                     float2 cp = d.xz / (up + 0.12) * 0.8 + float2(PC_Time() * 0.012, PC_Time() * 0.004);
-                    float c = PC_Fbm2(cp * 1.3) * 0.65 + PC_Fbm2(cp * 3.7 + 11.0) * 0.35;
+                    float c = SAMPLE_TEXTURE2D(_CloudTex, sampler_CloudTex, cp / 8.0).r;
                     float cov = smoothstep(1.0 - _Clouds * 0.75, 1.05 - _Clouds * 0.4, c) * smoothstep(0.0, 0.18, up);
                     float rim = exp(-moonDist * 3.0);
                     float3 cloudCol = lerp(float3(0.04, 0.04, 0.08), moonCol * 0.55, rim * 0.8 + 0.08);

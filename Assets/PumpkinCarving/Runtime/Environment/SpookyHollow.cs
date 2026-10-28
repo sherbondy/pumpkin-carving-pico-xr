@@ -7,19 +7,41 @@ namespace PumpkinCarving
     /// <summary>
     /// The fully immersive environment: a moonlit pumpkin patch in a misty hollow with dead trees,
     /// a crooked graveyard, a picket fence, glowing jack-o'-lanterns, fireflies and a haunted
-    /// house on the hill. Entirely procedural; static geometry is merged per material.
+    /// house on the hill, silhouetted beside the moon. Entirely procedural; static geometry is
+    /// merged per material.
     /// </summary>
     public sealed class SpookyHollow : MonoBehaviour
     {
+        /// <summary>Direction to the moon in the sky dome; the moonlight shines from here too.</summary>
+        public static readonly Vector3 MoonDirection = new Vector3(-0.4f, 0.42f, 0.8f).normalized;
+        /// <summary>Where the haunted house stands (xz), on a levelled shoulder of the hill.</summary>
+        public static readonly Vector2 HouseSite = new Vector2(-34f, 40f);
+
         public Transform SkyDome { get; private set; }
+        /// <summary>Middle of the haunted house (world), and the direction its front faces.</summary>
+        public Vector3 HouseCenter { get; private set; }
+        public Vector3 HouseFront { get; private set; }
+        /// <summary>The window where a figure sometimes appears.</summary>
+        public Vector3 ApparitionWindow => m_Apparition != null ? m_Apparition.transform.position : HouseCenter;
+        /// <summary>The owl's head and the way it faces (for the autopilot's close-ups).</summary>
+        public Vector3 OwlPosition => m_OwlHead != null ? m_OwlHead.position : Vector3.zero;
+        public Vector3 OwlForward => m_OwlForward;
+
         readonly List<Pumpkin> m_PatchLanterns = new List<Pumpkin>();
-        readonly List<Renderer> m_Windows = new List<Renderer>();
-        Transform m_Owl;
+        readonly List<(Material mat, float baseLight, float phase)> m_Windows = new List<(Material, float, float)>();
+        Transform m_Owl, m_OwlHead;
+        Vector3 m_OwlForward = Vector3.back;
         Renderer[] m_OwlEyes;
-        float m_NextHoot = 6f, m_NextBlink = 2f;
-        Material m_WindowMat;
+        float m_NextHoot = 6f, m_NextBlink = 2f, m_NextGlance = 4f, m_OwlYaw, m_OwlYawTarget;
         Vector3 m_LanternPos;
         System.Random m_Rng;
+        ParticleSystem m_Mist;
+        float m_MistDue;
+        Renderer m_Apparition;
+        Material m_ApparitionMat;
+        Texture2D[] m_Figures;
+        int m_NextFigure;
+        float m_ApparitionAt = -1f, m_NextApparition;
 
         float R(float a, float b) => a + (float)m_Rng.NextDouble() * (b - a);
 
@@ -55,7 +77,25 @@ namespace PumpkinCarving
             return go;
         }
 
+        const float k_PadRadius = 10.5f, k_PadBlend = 7f;
+        static float s_PadHeight = float.NaN;
+
+        /// <summary>Terrain height, levelled into a flat pad where the haunted house stands.</summary>
         public static float GroundHeight(float x, float z)
+        {
+            float h = NaturalGround(x, z);
+            float dx = x - HouseSite.x, dz = z - HouseSite.y;
+            float d2 = dx * dx + dz * dz;
+            const float outer = k_PadRadius + k_PadBlend;
+            if (d2 < outer * outer)
+            {
+                if (float.IsNaN(s_PadHeight)) s_PadHeight = NaturalGround(HouseSite.x, HouseSite.y) - 0.3f;
+                h = Mathf.Lerp(s_PadHeight, h, MathUtil.Smooth01((Mathf.Sqrt(d2) - k_PadRadius) / k_PadBlend));
+            }
+            return h;
+        }
+
+        static float NaturalGround(float x, float z)
         {
             float r = Mathf.Sqrt(x * x + z * z);
             float flat = MathUtil.Smooth01((r - 3.5f) / 14f);
@@ -67,9 +107,19 @@ namespace PumpkinCarving
             return flat * (n + rim) + hill * MathUtil.Smooth01((r - 10f) / 20f);
         }
 
+        // Baked ground and cloud patterns (see ProceduralBake).
+        const float k_GroundExtent = 192f, k_GroundTile = 4f;
+        RenderTexture m_GroundMacro, m_GroundDetail, m_Clouds;
+
         void Generate(Vector3 clearCenter)
         {
             m_Rng = new System.Random(1031);
+            m_GroundMacro = ProceduralBake.GroundMacro(k_GroundExtent, 1024);
+            m_GroundDetail = ProceduralBake.GroundDetail(k_GroundTile, 512);
+            m_Clouds = ProceduralBake.Clouds(1024);
+            Shader.SetGlobalTexture("_PC_GroundMacro", m_GroundMacro);
+            Shader.SetGlobalTexture("_PC_GroundDetail", m_GroundDetail);
+            Shader.SetGlobalVector("_PC_GroundParams", new Vector4(1f / k_GroundExtent, 1f / k_GroundTile, 0f, 0f));
             BuildSky();
             BuildGround();
             BuildTrees();
@@ -78,7 +128,7 @@ namespace PumpkinCarving
             BuildHouse();
             BuildPatch(clearCenter);
             BuildLanternPost();
-            BuildParticles();
+            BuildParticles(clearCenter);
         }
 
         // ---- Sky ---------------------------------------------------------------------------------------
@@ -86,6 +136,8 @@ namespace PumpkinCarving
         void BuildSky()
         {
             var mat = PumpkinAssets.NewMaterial("PumpkinCarving/NightSky", "NightSky");
+            mat.SetVector("_MoonDir", MoonDirection);
+            mat.SetTexture("_CloudTex", m_Clouds);
             var go = AddMesh("SkyDome", ProcMesh.Sphere("SkyDome", 1f, 64, 32), mat, false);
             go.transform.localScale = Vector3.one * 400f;
             SkyDome = go.transform;
@@ -120,7 +172,7 @@ namespace PumpkinCarving
             var bark = Env("Bark", new Color(0.13f, 0.10f, 0.09f), 3, 0.95f, 1.2f);
             var b = new MeshBuilder();
             // One huge gnarled tree framing the scene, and a ring of smaller ones.
-            Tree(b, new Vector3(-3.4f, 0, 4.2f), 6.5f, 0.32f, 5, 3);
+            var trunk = Tree(b, new Vector3(-3.4f, 0, 4.2f), 6.5f, 0.32f, 5, 3);
             Tree(b, new Vector3(4.6f, 0, 6.5f), 4.2f, 0.18f, 4, 5);
             for (int i = 0; i < 14; i++)
             {
@@ -130,15 +182,18 @@ namespace PumpkinCarving
                 p.y = GroundHeight(p.x, p.z) - 0.2f;
                 Tree(b, p, R(3.5f, 7.5f), R(0.12f, 0.28f), 4, 100 + i);
             }
+            // A sturdy branch off the big tree's trunk for the owl to perch on.
+            var perch = OwlPerch(b, trunk.path, trunk.radii, out var perchAxis);
             AddMesh("DeadTrees", b.ToMesh("DeadTrees"), bark);
-            // Owl perched on the big tree.
-            BuildOwl(new Vector3(-2.6f, 4.15f, 3.7f));
+            BuildOwl(perch, perchAxis);
         }
 
-        void Tree(MeshBuilder b, Vector3 root, float height, float radius, int depth, int seed)
+        (List<Vector3> path, List<float> radii) Tree(MeshBuilder b, Vector3 root, float height, float radius, int depth, int seed)
         {
             var rng = new System.Random(seed);
             float Rr(float a, float c) => a + (float)rng.NextDouble() * (c - a);
+            List<Vector3> trunkPath = null;
+            List<float> trunkRadii = null;
             void Branch(Vector3 start, Vector3 dir, float len, float rad, int level)
             {
                 var path = new List<Vector3>();
@@ -154,6 +209,7 @@ namespace PumpkinCarving
                     p += d * (len / steps);
                 }
                 ProcMesh.AddTube(b, path, radii, level >= depth - 1 ? 5 : 8, Color.white);
+                if (level == 0) { trunkPath = path; trunkRadii = radii; }
                 if (level >= depth || rad < 0.015f) return;
                 int kids = level == 0 ? 3 : 2 + (rng.NextDouble() < 0.4 ? 1 : 0);
                 for (int k = 0; k < kids; k++)
@@ -173,25 +229,128 @@ namespace PumpkinCarving
                     new[] { radius * 0.6f, radius * 0.35f, radius * 0.1f }, 6, Color.white);
             }
             Branch(root, (Vector3.up + new Vector3(Rr(-0.15f, 0.15f), 0, Rr(-0.15f, 0.15f))).normalized, height * 0.45f, radius, 0);
+            return (trunkPath, trunkRadii);
         }
 
-        void BuildOwl(Vector3 pos)
+        /// <summary>
+        /// Grows a branch from high on the trunk, reaching sideways (so the owl sits across it facing
+        /// the hollow) and levelling out where the owl perches. Returns the perch point on top of the
+        /// branch and the branch's direction there.
+        /// </summary>
+        Vector3 OwlPerch(MeshBuilder b, List<Vector3> trunk, List<float> trunkRadii, out Vector3 axis)
+        {
+            int i = Mathf.Clamp(Mathf.RoundToInt((trunk.Count - 1) * 0.82f), 1, trunk.Count - 1);
+            var start = trunk[i];
+            float r0 = trunkRadii[i];
+            var toCenter = new Vector3(-start.x, 0f, -start.z).normalized;
+            var side = Vector3.Cross(Vector3.up, toCenter);
+            axis = (side * 0.94f + toCenter * 0.34f).normalized;
+            var up = Vector3.up;
+            var path = new List<Vector3>
+            {
+                start - axis * r0 * 0.5f,
+                start + axis * 0.35f + up * 0.14f,
+                start + axis * 0.8f + up * 0.24f,
+                start + axis * 1.2f + up * 0.25f,
+                start + axis * 1.55f + up * 0.22f,
+                start + axis * 1.85f + up * 0.3f,
+                start + axis * 2.05f + up * 0.48f,
+            };
+            var radii = new List<float> { r0 * 0.6f, 0.075f, 0.062f, 0.056f, 0.045f, 0.028f, 0.012f };
+            ProcMesh.AddTube(b, path, radii, 8, Color.white);
+            // A couple of twigs so it reads as part of the tree.
+            ProcMesh.AddTube(b, new[] { path[4], path[4] + (up * 0.35f + toCenter * 0.1f - axis * 0.05f), path[4] + up * 0.55f + toCenter * 0.06f },
+                new[] { 0.022f, 0.012f, 0.004f }, 5, Color.white);
+            ProcMesh.AddTube(b, new[] { path[2], path[2] + (up * 0.2f - toCenter * 0.3f), path[2] + up * 0.42f - toCenter * 0.45f },
+                new[] { 0.025f, 0.014f, 0.005f }, 5, Color.white);
+            // The owl sits where the branch is level; the perch point is the top of the bark.
+            var mid = (path[2] + path[3]) * 0.5f;
+            return mid + up * ((radii[2] + radii[3]) * 0.5f - 0.004f);
+        }
+
+        const float k_PerchRadius = 0.059f;
+
+        /// <summary>
+        /// A great horned owl perched across a branch: body resting on the bark, short feathered legs,
+        /// three toes curled over the front of the branch and one behind, black talons. The head is
+        /// separate so it can turn now and then.
+        /// </summary>
+        void BuildOwl(Vector3 perch, Vector3 branchAxis)
         {
             var feathers = Env("Owl", new Color(0.22f, 0.17f, 0.13f), 8, 0.95f, 2f);
-            var b = new MeshBuilder();
-            b.Append(ProcMesh.Sphere("OwlBody", 1f, 16, 10), Matrix4x4.TRS(pos, Quaternion.identity, new Vector3(0.13f, 0.17f, 0.12f)), Color.white);
-            b.Append(ProcMesh.Sphere("OwlHead", 1f, 16, 10), Matrix4x4.TRS(pos + Vector3.up * 0.17f, Quaternion.identity, new Vector3(0.11f, 0.09f, 0.1f)), Color.white);
-            foreach (var s in new[] { -1f, 1f })
-                ProcMesh.AddTube(b, new[] { pos + new Vector3(s * 0.06f, 0.22f, 0), pos + new Vector3(s * 0.085f, 0.3f, 0.01f) }, new[] { 0.025f, 0.003f }, 5, Color.white);
-            var owl = AddMesh("Owl", b.ToMesh("Owl"), feathers);
+            var talon = Env("OwlTalons", new Color(0.05f, 0.045f, 0.04f), 0, 0.35f, 1f);
+            talon.SetFloat("_F0", 0.08f);
+            var toCenter = new Vector3(-perch.x, 0f, -perch.z).normalized;
+            // Face the hollow, across the branch.
+            var forward = Vector3.ProjectOnPlane(toCenter, Vector3.ProjectOnPlane(branchAxis, Vector3.up).normalized).normalized;
+            if (forward.sqrMagnitude < 0.1f) forward = toCenter;
+            m_OwlForward = forward;
+            var frame = Matrix4x4.TRS(perch, Quaternion.LookRotation(forward, Vector3.up), Vector3.one);
+
+            // Owl space: origin on top of the bark, +z forward, the branch runs along x, centred at
+            // (0, -R, 0).
+            var body = new MeshBuilder();
+            body.Append(ProcMesh.Sphere("OwlBody", 1f, 18, 12), frame * Matrix4x4.TRS(new Vector3(0f, 0.165f, 0.005f), Quaternion.Euler(-8f, 0, 0), new Vector3(0.118f, 0.165f, 0.108f)), Color.white);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                // Folded wings along the flanks, tips crossing over the tail.
+                body.Append(ProcMesh.Sphere("Wing", 1f, 12, 8), frame * Matrix4x4.TRS(new Vector3(s * 0.098f, 0.15f, -0.03f), Quaternion.Euler(-14f, s * 8f, s * 6f), new Vector3(0.04f, 0.14f, 0.095f)), Color.white);
+                // Feathered legs down to the branch.
+                ProcMesh.AddTube(body, new[] { frame.MultiplyPoint3x4(new Vector3(s * 0.04f, 0.045f, 0.035f)), frame.MultiplyPoint3x4(new Vector3(s * 0.042f, 0.004f, 0.045f)) },
+                    new[] { 0.02f, 0.016f }, 6, Color.white);
+            }
+            // Tail hanging down behind the branch.
+            body.Append(ProcMesh.Sphere("Tail", 1f, 10, 6), frame * Matrix4x4.TRS(new Vector3(0f, -0.035f, -0.085f), Quaternion.Euler(28f, 0, 0), new Vector3(0.05f, 0.085f, 0.022f)), Color.white);
+            var owl = AddMesh("Owl", body.ToMesh("Owl"), feathers);
             m_Owl = owl.transform;
+
+            // Toes: three wrap over the front of the branch, one behind; each ends in a talon.
+            var feet = new MeshBuilder();
+            Vector3 OnBranch(float x, float angleDeg, float lift)
+            {
+                float a = angleDeg * Mathf.Deg2Rad; // 0 = top of the branch, + towards the front
+                return new Vector3(x, -k_PerchRadius + Mathf.Cos(a) * (k_PerchRadius + lift), Mathf.Sin(a) * (k_PerchRadius + lift));
+            }
+            foreach (float s in new[] { -1f, 1f })
+            {
+                float fx = s * 0.042f;
+                for (int t = -1; t <= 1; t++)
+                {
+                    float x = fx + t * 0.012f;
+                    var pts = new[] { OnBranch(fx, 35f, 0.006f), OnBranch(x + t * 0.004f, 60f, 0.006f), OnBranch(x + t * 0.006f, 95f, 0.005f), OnBranch(x + t * 0.007f, 125f, 0.004f) };
+                    ProcMesh.AddTube(feet, ToWorld(frame, pts), new[] { 0.0065f, 0.0058f, 0.005f, 0.0035f }, 5, Color.white);
+                    var claw = new[] { pts[3], OnBranch(x + t * 0.007f, 148f, 0.001f), OnBranch(x + t * 0.007f, 162f, -0.004f) };
+                    ProcMesh.AddTube(feet, ToWorld(frame, claw), new[] { 0.0035f, 0.0025f, 0.0006f }, 4, Color.white);
+                }
+                var back = new[] { OnBranch(fx, 25f, 0.006f), OnBranch(fx, -20f, 0.006f), OnBranch(fx, -60f, 0.005f), OnBranch(fx, -92f, 0.003f), OnBranch(fx, -112f, -0.003f) };
+                ProcMesh.AddTube(feet, ToWorld(frame, back), new[] { 0.006f, 0.0055f, 0.0045f, 0.003f, 0.0006f }, 4, Color.white);
+            }
+            AddMesh("OwlTalons", feet.ToMesh("OwlTalons"), talon, false);
+
+            // Head on a neck pivot, with ear tufts, beak and glowing eyes.
+            var head = new GameObject("OwlHead");
+            head.transform.SetParent(transform, false);
+            head.transform.SetPositionAndRotation(frame.MultiplyPoint3x4(new Vector3(0f, 0.3f, 0.01f)), Quaternion.LookRotation(forward, Vector3.up));
+            m_OwlHead = head.transform;
+            var hb = new MeshBuilder();
+            hb.Append(ProcMesh.Sphere("OwlHead", 1f, 16, 10), Matrix4x4.TRS(new Vector3(0f, 0.065f, 0f), Quaternion.identity, new Vector3(0.1f, 0.085f, 0.092f)), Color.white);
+            foreach (float s in new[] { -1f, 1f })
+                ProcMesh.AddTube(hb, new[] { new Vector3(s * 0.055f, 0.125f, -0.005f), new Vector3(s * 0.08f, 0.2f, 0.005f) }, new[] { 0.022f, 0.003f }, 5, Color.white);
+            ProcMesh.AddTube(hb, new[] { new Vector3(0f, 0.065f, 0.085f), new Vector3(0f, 0.04f, 0.104f) }, new[] { 0.011f, 0.001f }, 5, Color.white);
+            var headGo = new GameObject("OwlHeadMesh");
+            headGo.transform.SetParent(head.transform, false);
+            headGo.AddComponent<MeshFilter>().sharedMesh = hb.ToMesh("OwlHead");
+            var hmr = headGo.AddComponent<MeshRenderer>();
+            hmr.sharedMaterial = feathers;
+            hmr.lightProbeUsage = LightProbeUsage.Off;
+
             m_OwlEyes = new Renderer[2];
             var quad = ProcMesh.Quad("EyeQuad", 1f, 1f);
             for (int i = 0; i < 2; i++)
             {
                 var eye = new GameObject("OwlEye");
-                eye.transform.SetParent(transform, false);
-                eye.transform.position = pos + new Vector3(i == 0 ? -0.04f : 0.04f, 0.18f, -0.095f);
+                eye.transform.SetParent(head.transform, false);
+                eye.transform.localPosition = new Vector3(i == 0 ? -0.037f : 0.037f, 0.075f, 0.082f);
                 eye.AddComponent<MeshFilter>().sharedMesh = quad;
                 var mat = PumpkinAssets.NewMaterial("PumpkinCarving/Glow", "OwlEye");
                 mat.SetColor("_Color", new Color(1f, 0.8f, 0.2f, 1f));
@@ -203,6 +362,13 @@ namespace PumpkinCarving
                 mr.sharedMaterial = mat;
                 m_OwlEyes[i] = mr;
             }
+        }
+
+        static Vector3[] ToWorld(Matrix4x4 m, Vector3[] pts)
+        {
+            var r = new Vector3[pts.Length];
+            for (int i = 0; i < pts.Length; i++) r[i] = m.MultiplyPoint3x4(pts[i]);
+            return r;
         }
 
         // ---- Graveyard ---------------------------------------------------------------------------------
@@ -328,47 +494,272 @@ namespace PumpkinCarving
 
         // ---- Haunted house -------------------------------------------------------------------------------
 
+        /// <summary>
+        /// A gothic manor with a round tower, built from closed solids that overlap where they meet
+        /// (no gaps for the sky to show through) and standing on a stone plinth sunk into a levelled
+        /// pad, so it sits on the hill rather than floating over it. +z faces the hollow.
+        /// </summary>
         void BuildHouse()
         {
-            var basePos = new Vector3(-34f, 0, 40f);
-            basePos.y = GroundHeight(basePos.x, basePos.z) - 0.5f;
-            var rot = Quaternion.LookRotation(new Vector3(34f, 0, -40f).normalized);
-            var wall = Env("HouseWall", new Color(0.10f, 0.09f, 0.11f), 1, 0.95f, 0.3f);
-            var b = new MeshBuilder();
-            Matrix4x4 M(Vector3 p, Quaternion r, Vector3 s) => Matrix4x4.TRS(basePos + rot * p, rot * r, s);
-            var cube = new MeshBuilder();
-            ProcMesh.AddBox(cube, Vector3.zero, Vector3.one, Quaternion.identity, Color.white);
-            var cubeMesh = cube.ToMesh("Cube");
-            var prism = Extrude(new List<Vector2> { new Vector2(-0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 0.5f) }, 1f);
-            b.Append(cubeMesh, M(new Vector3(0, 3f, 0), Quaternion.identity, new Vector3(10f, 6f, 7f)), Color.white);
-            b.Append(prism, M(new Vector3(0, 6f, 0), Quaternion.Euler(0, 90, 0), new Vector3(7.6f, 7f, 10.6f)), Color.white);
-            b.Append(cubeMesh, M(new Vector3(4.5f, 5f, 2f), Quaternion.identity, new Vector3(3f, 10f, 3f)), Color.white);
-            b.Append(ProcMesh.Lathe("Spire", t => new Vector2(Mathf.Lerp(2.4f, 0f, t), t * 5f), 8, 2), M(new Vector3(4.5f, 10f, 2f), Quaternion.Euler(0, 22, 0), Vector3.one), Color.white);
-            b.Append(cubeMesh, M(new Vector3(-3f, 8.5f, 1f), Quaternion.Euler(0, 0, 4), new Vector3(1f, 3f, 1f)), Color.white);
-            AddMesh("HauntedHouse", b.ToMesh("House"), wall, false);
+            float padY = GroundHeight(HouseSite.x, HouseSite.y);
+            var basePos = new Vector3(HouseSite.x, padY, HouseSite.y);
+            var front = new Vector3(-HouseSite.x, 0f, -HouseSite.y).normalized;
+            var rot = Quaternion.LookRotation(front, Vector3.up);
+            HouseFront = front;
+            HouseCenter = basePos + Vector3.up * 7f;
+            Matrix4x4 M(Vector3 p, Quaternion r, Vector3 sc) => Matrix4x4.TRS(basePos + rot * p, rot * r, sc);
 
-            m_WindowMat = PumpkinAssets.NewMaterial("PumpkinCarving/Unlit", "HouseWindow");
-            m_WindowMat.SetColor("_Color", new Color(1f, 0.6f, 0.15f, 1f));
-            m_WindowMat.SetFloat("_Src", (float)BlendMode.One);
-            m_WindowMat.SetFloat("_Dst", (float)BlendMode.Zero);
-            m_WindowMat.SetFloat("_SrcA", (float)BlendMode.One);
-            m_WindowMat.SetFloat("_DstA", (float)BlendMode.Zero);
-            m_WindowMat.SetFloat("_ZWrite", 1f);
-            m_WindowMat.renderQueue = 2450;
-            var quad = ProcMesh.Quad("Window", 1f, 1f);
-            var wins = new[] { new Vector3(-2.5f, 2.3f), new Vector3(0f, 2.3f), new Vector3(2.5f, 4.4f), new Vector3(-2.5f, 4.4f), new Vector3(4.5f, 7.5f) };
-            foreach (var w in wins)
+            var stone = Env("HouseStone", new Color(0.3f, 0.29f, 0.33f), 2, 0.95f, 0.35f);
+            var slate = Env("HouseSlate", new Color(0.11f, 0.11f, 0.14f), 2, 0.7f, 1.2f);
+            var walls = new MeshBuilder();
+            var roofs = new MeshBuilder();
+            var cubeB = new MeshBuilder();
+            ProcMesh.AddBox(cubeB, Vector3.zero, Vector3.one, Quaternion.identity, Color.white);
+            var cube = cubeB.ToMesh("Cube");
+            // Gable: a closed triangular prism, base on y = 0, apex at y = 0.5, extruded along z.
+            var gable = Extrude(new List<Vector2> { new Vector2(-0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 0.5f) }, 1f);
+
+            void Box(MeshBuilder b, Vector3 center, Vector3 size) => b.Append(cube, M(center, Quaternion.identity, size), Color.white);
+            // Ridge along x when alongX, else along z. Eaves at y, ridge at y + height.
+            void Roof(Vector3 center, float width, float length, float height, bool alongX) =>
+                roofs.Append(gable, M(center, Quaternion.Euler(0f, alongX ? 90f : 0f, 0f), new Vector3(width, height * 2f, length)), Color.white);
+            void Cylinder(MeshBuilder b, Vector3 center, float radius, float y0, float y1, int segs = 16)
             {
-                bool tower = w.x > 4f;
+                b.Append(ProcMesh.Lathe("Cyl", t => new Vector2(radius, Mathf.Lerp(y0, y1, t)), segs, 1), M(center, Quaternion.identity, Vector3.one), Color.white);
+                b.Append(ProcMesh.Disc("Cap", radius, segs, Color.white), M(center + Vector3.up * y1, Quaternion.identity, Vector3.one), Color.white);
+                b.Append(ProcMesh.Disc("Cap", radius, segs, Color.white), M(center + Vector3.up * y0, Quaternion.Euler(180f, 0f, 0f), Vector3.one), Color.white);
+            }
+            void Spire(Vector3 center, float radius, float y0, float height, int segs = 16)
+            {
+                roofs.Append(ProcMesh.Lathe("Spire", t => new Vector2(Mathf.Lerp(radius, 0f, t), y0 + t * height), segs, 3), M(center, Quaternion.identity, Vector3.one), Color.white);
+                roofs.Append(ProcMesh.Disc("SpireBase", radius, segs, Color.white), M(center + Vector3.up * y0, Quaternion.Euler(180f, 0f, 0f), Vector3.one), Color.white);
+                ProcMesh.AddTube(roofs, new[] { basePos + rot * (center + Vector3.up * (y0 + height - 0.4f)), basePos + rot * (center + Vector3.up * (y0 + height + 1.4f)) }, new[] { 0.09f, 0.02f }, 5, Color.white);
+            }
+
+            // Plinth: runs two metres into the pad and stands just proud of it.
+            Box(walls, new Vector3(0f, -0.7f, 0.6f), new Vector3(12.6f, 2.6f, 10.6f));
+            // Main hall, its steep roof bedded 10 cm into the wall tops, with eaves overhanging.
+            Box(walls, new Vector3(0f, 3.55f, 0f), new Vector3(11f, 6f, 8f));
+            Roof(new Vector3(0f, 6.45f, 0f), 9.4f, 12f, 5.2f, true);
+            // Entrance bay in front with a cross gable; its roof runs back into the main roof.
+            Box(walls, new Vector3(0f, 4.05f, 4.6f), new Vector3(3.6f, 7f, 1.6f));
+            Roof(new Vector3(0f, 7.45f, 3.3f), 4.4f, 4.8f, 2.7f, false);
+            Box(walls, new Vector3(0f, 0.05f, 6.4f), new Vector3(3.2f, 0.7f, 1.2f));   // steps
+            Box(roofs, new Vector3(0f, 1.85f, 5.38f), new Vector3(1.5f, 2.5f, 0.12f)); // door
+            // Round tower at the front left corner, overlapping the hall, with a cornice and spire.
+            var tower = new Vector3(-6.1f, 0f, 3.2f);
+            Cylinder(walls, tower, 2.1f, -2f, 13.6f, 20);
+            Cylinder(walls, tower, 2.45f, 13.3f, 14f, 20);
+            Spire(tower, 2.75f, 13.95f, 7.8f, 20);
+            // Slender turret at the back right, tall enough to show over the ridge.
+            var turret = new Vector3(5.5f, 0f, -3.1f);
+            Cylinder(walls, turret, 1.3f, -2f, 14.6f);
+            Cylinder(walls, turret, 1.55f, 14.4f, 14.9f);
+            Spire(turret, 1.8f, 14.85f, 5.5f);
+            // Chimneys rising through the roof.
+            Box(walls, new Vector3(3.2f, 10f, -1.2f), new Vector3(0.9f, 4f, 0.9f));
+            Box(walls, new Vector3(3.2f, 12.1f, -1.2f), new Vector3(1.15f, 0.25f, 1.15f));
+            Box(walls, new Vector3(-2.6f, 10.5f, 1.5f), new Vector3(0.9f, 4f, 0.9f));
+            Box(walls, new Vector3(-2.6f, 12.6f, 1.5f), new Vector3(1.15f, 0.25f, 1.15f));
+            AddMesh("HauntedHouse", walls.ToMesh("HouseWalls"), stone, false);
+            AddMesh("HauntedHouseRoofs", roofs.ToMesh("HouseRoofs"), slate, false);
+
+            // Windows on the faces towards the hollow. Some glow with candlelight, some are dark.
+            var quad = ProcMesh.Quad("Window", 1f, 1f);
+            var facing = rot * Quaternion.Euler(0f, 180f, 0f); // the quad's face points down -z
+            Renderer Window(Vector3 local, float w, float h, float light, float phase)
+            {
                 var go = new GameObject("Window");
                 go.transform.SetParent(transform, false);
-                go.transform.SetPositionAndRotation(basePos + rot * new Vector3(w.x, w.y, tower ? 2f - 1.52f : -3.52f), rot);
-                go.transform.localScale = new Vector3(1.0f, 1.4f, 1f);
+                go.transform.SetPositionAndRotation(basePos + rot * (local + new Vector3(0f, h * 0.5f, 0f)), facing);
+                go.transform.localScale = new Vector3(w, h, 1f);
                 go.AddComponent<MeshFilter>().sharedMesh = quad;
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = new Material(m_WindowMat);
-                m_Windows.Add(mr);
+                var mat = PumpkinAssets.NewMaterial("PumpkinCarving/HauntedWindow", "HouseWindow");
+                mat.SetVector("_Size", new Vector4(w, h, 0f, 0f));
+                mat.SetFloat("_Light", light);
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                m_Windows.Add((mat, light, phase));
+                return mr;
             }
+            const float hallFront = 4.03f, bayFront = 5.43f;
+            Window(new Vector3(-3.6f, 1.4f, hallFront), 1.0f, 2.0f, 0.9f, 0.3f);
+            Window(new Vector3(3.6f, 1.4f, hallFront), 1.0f, 2.0f, 0f, 0f);
+            Window(new Vector3(-3.6f, 4.0f, hallFront), 1.0f, 2.0f, 0f, 0f);
+            Window(new Vector3(3.6f, 4.0f, hallFront), 1.0f, 2.0f, 0.75f, 2.1f);
+            for (int i = 0; i < 3; i++)
+            {
+                var dir = Quaternion.Euler(0f, i == 1 ? -28f : 0f, 0f) * Vector3.forward;
+                var p = tower + dir * 2.14f + Vector3.up * (3.0f + i * 3.6f);
+                var go = Window(p, 0.55f, 1.4f, i == 2 ? 1f : i == 0 ? 0.6f : 0f, 1.3f * i);
+                go.transform.rotation = rot * Quaternion.LookRotation(-dir, Vector3.up);
+            }
+            Window(turret + Vector3.forward * 1.34f + Vector3.up * 12.3f, 0.5f, 1.2f, 0.85f, 4.2f);
+            // The big window over the entrance stays dark... until it doesn't.
+            m_Apparition = Window(new Vector3(0f, 3.7f, bayFront), 1.5f, 2.7f, 0f, 0f);
+            m_ApparitionMat = m_Apparition.sharedMaterial;
+            m_Figures = new[] { Silhouette(k_Witch, k_WitchEye), Silhouette(k_Vampire, k_VampireEyes) };
+            m_NextApparition = 14f;
+
+            // Two dead trees on the shoulder of the hill frame it.
+            var bark = Env("HouseBark", new Color(0.09f, 0.075f, 0.07f), 3, 0.95f, 1.2f);
+            var tb = new MeshBuilder();
+            foreach (var off in new[] { new Vector3(-11.5f, 0f, -1.5f), new Vector3(10.5f, 0f, 3.5f) })
+            {
+                var tp = basePos + rot * off;
+                tp.y = GroundHeight(tp.x, tp.z) - 0.2f;
+                Tree(tb, tp, 9f, 0.35f, 4, off.x < 0 ? 401 : 402);
+            }
+            AddMesh("HouseTrees", tb.ToMesh("HouseTrees"), bark, false);
+        }
+
+        // Figures for the apparition, drawn in a 100 x 160 box (y up) that fills the window.
+        static readonly Vector2[][] k_Witch =
+        {
+            // Hunched shoulders and cloak
+            new[] { V(6, 0), V(94, 0), V(90, 30), V(80, 46), V(66, 56), V(54, 60), V(44, 60), V(33, 56), V(22, 46), V(13, 30) },
+            new[] { V(43, 57), V(57, 57), V(56, 70), V(44, 70) },                       // neck
+            Ellipse(50, 80, 12.5f, 13f),                                                    // head
+            new[] { V(40, 85), V(27, 80), V(23, 74), V(29, 76), V(39, 79) },               // hooked nose
+            new[] { V(41, 74), V(33, 66), V(45, 70) },                                     // chin
+            new[] { V(60, 92), V(72, 72), V(69, 64), V(63, 80) },                          // straggly hair
+            Ellipse(50, 92.5f, 31f, 3.6f),                                                  // hat brim
+            new[] { V(36, 93), V(64, 93), V(60, 111), V(59, 123), V(64, 133), V(72, 140), V(79, 141), V(69, 135), V(57, 127), V(48, 113) }, // crooked hat
+            new[] { V(13, 34), V(25, 42), V(18, 93), V(9, 93) },                           // raised arm
+            new[] { V(5, 90), V(21, 90), V(22, 101), V(6, 102) },                          // hand
+            new[] { V(6, 98), V(1, 115), V(4, 116), V(10, 100) },                          // clawed fingers
+            new[] { V(10, 100), V(8, 120), V(11, 121), V(14, 101) },
+            new[] { V(14, 100), V(16, 119), V(19, 118), V(18, 99) },
+            new[] { V(18, 97), V(25, 109), V(27, 107), V(21, 95) },
+        };
+        static readonly Vector2[][] k_WitchEye = { Ellipse(43, 84, 1.8f, 1.5f) };
+
+        static readonly Vector2[][] k_Vampire =
+        {
+            // Cape spread wide, high pointed collar
+            new[] { V(0, 0), V(100, 0), V(100, 24), V(94, 42), V(82, 53), V(66, 60), V(34, 60), V(18, 53), V(6, 42), V(0, 24) },
+            new[] { V(24, 52), V(29, 98), V(43, 62) },
+            new[] { V(76, 52), V(71, 98), V(57, 62) },
+            new[] { V(44, 57), V(56, 57), V(55, 70), V(45, 70) },                          // neck
+            Ellipse(50, 83, 11.5f, 15f),                                                    // head
+            new[] { V(40, 87), V(31, 100), V(41, 93) },                                    // pointed ears
+            new[] { V(60, 87), V(69, 100), V(59, 93) },
+            new[] { V(39, 92), V(50, 89), V(61, 92), V(58, 100), V(50, 104), V(42, 100) }, // slicked hair
+            // Clawed hands gripping the cape
+            new[] { V(14, 40), V(24, 42), V(22, 52), V(12, 50) },
+            new[] { V(12, 50), V(9, 60), V(12, 61), V(15, 51) },
+            new[] { V(16, 51), V(16, 62), V(19, 62), V(19, 51) },
+            new[] { V(76, 42), V(86, 40), V(88, 50), V(78, 52) },
+            new[] { V(85, 51), V(88, 61), V(91, 60), V(88, 50) },
+            new[] { V(81, 51), V(81, 62), V(84, 62), V(84, 51) },
+        };
+        static readonly Vector2[][] k_VampireEyes = { Ellipse(45.5f, 85, 2f, 1.3f), Ellipse(54.5f, 85, 2f, 1.3f) };
+
+        static Vector2 V(float x, float y) => new Vector2(x / 100f, y / 160f);
+
+        static Vector2[] Ellipse(float cx, float cy, float rx, float ry, int n = 18)
+        {
+            var pts = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                float a = i / (float)n * MathUtil.TwoPi;
+                pts[i] = V(cx + Mathf.Cos(a) * rx, cy + Mathf.Sin(a) * ry);
+            }
+            return pts;
+        }
+
+        /// <summary>Rasterises a figure (R) and its eyes (G) with 3x3 supersampling.</summary>
+        static Texture2D Silhouette(Vector2[][] body, Vector2[][] eyes)
+        {
+            const int w = 96, h = 154, ss = 3;
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int hb = 0, he = 0;
+                for (int sy = 0; sy < ss; sy++)
+                for (int sx = 0; sx < ss; sx++)
+                {
+                    var p = new Vector2((x + (sx + 0.5f) / ss) / w, (y + (sy + 0.5f) / ss) / h);
+                    if (Inside(body, p)) hb++;
+                    if (Inside(eyes, p)) he++;
+                }
+                px[y * w + x] = new Color32((byte)(hb * 255 / (ss * ss)), (byte)(he * 255 / (ss * ss)), 0, 255);
+            }
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "Apparition", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        static bool Inside(Vector2[][] polys, Vector2 p)
+        {
+            foreach (var poly in polys)
+            {
+                bool inside = false;
+                for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                    if ((poly[i].y > p.y) != (poly[j].y > p.y) && p.x < (poly[j].x - poly[i].x) * (p.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+                        inside = !inside;
+                if (inside) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Starts the window apparition now (also used by the autopilot).</summary>
+        public void TriggerWindowApparition()
+        {
+            m_ApparitionAt = Time.time;
+            if (m_ApparitionMat != null && m_Figures != null)
+            {
+                m_ApparitionMat.SetTexture("_Sil", m_Figures[m_NextFigure % m_Figures.Length]);
+                m_ApparitionMat.SetColor("_EyeColor", m_NextFigure % 2 == 0 ? new Color(1f, 0.85f, 0.4f) : new Color(1f, 0.1f, 0.04f));
+            }
+            m_NextFigure++;
+        }
+
+        /// <summary>
+        /// The light flickers on behind the dark window, a figure slides into view and lingers,
+        /// then the light gutters out. Every half minute or so.
+        /// </summary>
+        void UpdateApparition()
+        {
+            if (m_ApparitionMat == null) return;
+            if (m_ApparitionAt < 0f && Time.timeSinceLevelLoad > m_NextApparition && isActiveAndEnabled) TriggerWindowApparition();
+            if (m_ApparitionAt < 0f) return;
+            float t = Time.time - m_ApparitionAt;
+            const float flickerIn = 1.1f, slideIn = 0.9f, hold = 3.6f, flickerOut = 0.9f;
+            float light, reveal = 0f, offset = 0f;
+            if (t < flickerIn)
+            {
+                // Sputtering to life.
+                float n = MathUtil.ValueNoise(t * 18f, 3.7f);
+                light = (n > 0.55f - t * 0.3f ? 1f : 0.08f) * Mathf.Clamp01(t * 2f);
+            }
+            else if (t < flickerIn + slideIn + hold)
+            {
+                light = 0.92f + 0.08f * MathUtil.ValueNoise(t * 9f, 1.3f);
+                float k = MathUtil.EaseOutCubic((t - flickerIn) / slideIn);
+                reveal = 1f;
+                offset = (1f - k) * 0.75f;
+            }
+            else if (t < flickerIn + slideIn + hold + flickerOut)
+            {
+                float u = (t - flickerIn - slideIn - hold) / flickerOut;
+                float n = MathUtil.ValueNoise(t * 22f, 9.1f);
+                light = (n > 0.25f + u * 0.7f ? 0.9f : 0.05f) * (1f - u);
+                reveal = 1f;
+            }
+            else
+            {
+                light = 0f;
+                m_ApparitionAt = -1f;
+                m_NextApparition = Time.timeSinceLevelLoad + Random.Range(28f, 48f);
+            }
+            float bob = Mathf.Sin(t * 2.2f) * 0.008f;
+            m_ApparitionMat.SetFloat("_Light", light);
+            m_ApparitionMat.SetFloat("_Reveal", reveal);
+            m_ApparitionMat.SetVector("_SilOffset", new Vector4(offset, bob, 0f, 0f));
         }
 
         // ---- Pumpkin patch ----------------------------------------------------------------------------------
@@ -505,7 +896,7 @@ namespace PumpkinCarving
 
         // ---- Particles -------------------------------------------------------------------------------------
 
-        void BuildParticles()
+        void BuildParticles(Vector3 clearCenter)
         {
             // Fireflies / will-o'-wisps.
             var ff = new GameObject("Fireflies");
@@ -547,26 +938,23 @@ namespace PumpkinCarving
             r.sharedMaterial = m;
             ps.Play();
 
-            // Low-lying mist banks.
+            // Low-lying mist banks. Emitted by script so each bank floats at the same height over the
+            // terrain beneath it, and drawn as upright billboards: view-aligned ones rolled with your
+            // head and cut hard lines where they dipped into the ground.
             var mist = new GameObject("GroundMist");
             mist.transform.SetParent(transform, false);
-            mist.transform.localPosition = new Vector3(0, 0.25f, 0);
             var mps = mist.AddComponent<ParticleSystem>();
             mps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var mm = mps.main;
             mm.loop = true;
-            mm.startLifetime = new ParticleSystem.MinMaxCurve(14f, 20f);
-            mm.startSpeed = 0.03f;
-            mm.startSize = new ParticleSystem.MinMaxCurve(2.5f, 5f);
-            mm.startColor = new ParticleSystem.MinMaxGradient(new Color(0.55f, 0.6f, 0.8f, 0.05f), new Color(0.6f, 0.55f, 0.75f, 0.08f));
+            mm.startSpeed = 0f;
             mm.maxParticles = 60;
-            mm.prewarm = true;
             mm.simulationSpace = ParticleSystemSimulationSpace.World;
+            mm.startSize3D = true;
             var mem = mps.emission;
-            mem.rateOverTime = 3.5f;
+            mem.enabled = false;
             var msh = mps.shape;
-            msh.shapeType = ParticleSystemShapeType.Box;
-            msh.scale = new Vector3(26f, 0.3f, 26f);
+            msh.enabled = false;
             var mcol = mps.colorOverLifetime;
             mcol.enabled = true;
             var mg = new Gradient();
@@ -581,20 +969,57 @@ namespace PumpkinCarving
             mmat.SetFloat("_Softness", 1.5f);
             mmat.SetFloat("_RevealAffected", 1f);
             mr.sharedMaterial = mmat;
-            mr.alignment = ParticleSystemRenderSpace.View;
+            mr.renderMode = ParticleSystemRenderMode.VerticalBillboard;
             mps.Play();
+            m_Mist = mps;
+            m_MistClear = clearCenter;
+            for (int i = 0; i < 40; i++) EmitMist(R(3f, 20f));
+        }
+
+        Vector3 m_MistClear;
+
+        /// <summary>One bank of mist, well clear of the station and floating over the ground beneath it.</summary>
+        void EmitMist(float lifetime)
+        {
+            Vector3 p = default;
+            for (int tries = 0; tries < 6; tries++)
+            {
+                float a = R(0f, MathUtil.TwoPi), r = R(3.5f, 14f);
+                p = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                if ((new Vector2(p.x - m_MistClear.x, p.z - m_MistClear.z)).magnitude > 3.2f) break;
+            }
+            float height = R(0.7f, 1.2f);
+            p.y = GroundHeight(p.x, p.z) + height * 0.55f + 0.05f;
+            var ep = new ParticleSystem.EmitParams
+            {
+                position = p,
+                velocity = new Vector3(R(-0.03f, 0.03f), 0f, R(-0.03f, 0.03f)),
+                startSize3D = new Vector3(R(3f, 5.5f), height, 1f),
+                startLifetime = lifetime,
+                startColor = Color.Lerp(new Color(0.55f, 0.6f, 0.8f, 0.05f), new Color(0.6f, 0.55f, 0.75f, 0.08f), R(0f, 1f)),
+                applyShapeToPosition = false,
+            };
+            m_Mist.Emit(ep, 1);
         }
 
         void Update()
         {
             var cam = Camera.main;
             if (SkyDome != null && cam != null) SkyDome.position = cam.transform.position;
-            // Flickering windows and lantern glow.
-            for (int i = 0; i < m_Windows.Count; i++)
+            // Candlelit windows flicker; dark ones stay dark.
+            float time = Time.time;
+            foreach (var (mat, baseLight, phase) in m_Windows)
             {
-                float f = 0.75f + 0.25f * MathUtil.ValueNoise(Time.time * 2.3f + i * 7f, i);
-                if (i == 4) f *= Mathf.PingPong(Time.time * 0.3f, 1f) > 0.85f ? 0.15f : 1f;
-                m_Windows[i].sharedMaterial.SetColor("_Color", new Color(1f, 0.58f, 0.16f, 1f) * f);
+                if (baseLight <= 0f) continue;
+                float f = 0.8f + 0.2f * MathUtil.ValueNoise(time * 2.3f + phase * 7f, phase);
+                if (phase > 4f) f *= Mathf.PingPong(time * 0.3f, 1f) > 0.85f ? 0.15f : 1f;
+                mat.SetFloat("_Light", baseLight * f);
+            }
+            UpdateApparition();
+            if (m_Mist != null)
+            {
+                m_MistDue += Time.deltaTime * 2.6f;
+                for (; m_MistDue >= 1f; m_MistDue -= 1f) EmitMist(R(14f, 20f));
             }
             var rig = LightingRig.Instance;
             if (rig != null && isActiveAndEnabled)
@@ -603,16 +1028,33 @@ namespace PumpkinCarving
                 for (int i = 0; i < m_PatchLanterns.Count && i < 3; i++)
                     rig.AddPointGlow(m_PatchLanterns[i].FlameWorldPosition, 1.4f, m_PatchLanterns[i].Candle.LightColor * 0.6f * m_PatchLanterns[i].Candle.Intensity);
             }
-            // Owl: blink and hoot now and then.
+            // Owl: blink, hoot, and now and then turn its head to look around (often at you).
             if (Time.time > m_NextBlink && m_OwlEyes != null)
             {
                 bool closed = m_OwlEyes[0].enabled;
                 foreach (var e in m_OwlEyes) e.enabled = !closed;
                 m_NextBlink = Time.time + (closed ? 0.12f : Random.Range(2f, 5f));
             }
+            if (m_OwlHead != null)
+            {
+                if (Time.time > m_NextGlance)
+                {
+                    if (cam != null && Random.value < 0.6f)
+                    {
+                        var to = Vector3.ProjectOnPlane(cam.transform.position - m_OwlHead.position, Vector3.up);
+                        var fwd = m_OwlForward;
+                        m_OwlYawTarget = Mathf.Clamp(Vector3.SignedAngle(fwd, to, Vector3.up), -110f, 110f);
+                    }
+                    else m_OwlYawTarget = Random.Range(-100f, 100f);
+                    m_NextGlance = Time.time + Random.Range(2.5f, 6f);
+                }
+                // Owls turn their heads in quick snaps.
+                m_OwlYaw = Mathf.MoveTowards(m_OwlYaw, m_OwlYawTarget, Time.deltaTime * 260f);
+                m_OwlHead.rotation = Quaternion.AngleAxis(m_OwlYaw, Vector3.up) * Quaternion.LookRotation(m_OwlForward, Vector3.up);
+            }
             if (Time.time > m_NextHoot && m_Owl != null)
             {
-                AudioDirector.Instance?.Play(Sfx.Owl, m_Owl.position, Random.Range(0.95f, 1.05f), 0.8f);
+                AudioDirector.Instance?.Play(Sfx.Owl, m_OwlHead != null ? m_OwlHead.position : m_Owl.position, Random.Range(0.95f, 1.05f), 0.8f);
                 m_NextHoot = Time.time + Random.Range(14f, 26f);
             }
         }
@@ -620,6 +1062,9 @@ namespace PumpkinCarving
         void OnDestroy()
         {
             foreach (var c in m_Canvases) c.Dispose();
+            ProceduralBake.Release(m_GroundMacro);
+            ProceduralBake.Release(m_GroundDetail);
+            ProceduralBake.Release(m_Clouds);
         }
     }
 }

@@ -38,3 +38,6 @@ crashlytics-buildid.txt
 
 # Large source fonts used to bake TMP subsets (see README)
 /FontSources/
+
+# Share-tab exports made in the Editor
+/Exports/

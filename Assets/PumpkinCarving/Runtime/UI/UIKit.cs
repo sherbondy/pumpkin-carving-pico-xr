@@ -186,6 +186,43 @@ namespace PumpkinCarving
                     return p => Mathf.Min(Circle(p, new Vector2(0, -0.25f), 0.42f),
                         Mathf.Min(Mathf.Min(Seg(p, new Vector2(-0.3f, 0f), new Vector2(-0.38f, 0.62f), 0.1f), Seg(p, new Vector2(-0.08f, 0.05f), new Vector2(-0.1f, 0.78f), 0.1f)),
                             Mathf.Min(Seg(p, new Vector2(0.14f, 0.05f), new Vector2(0.16f, 0.72f), 0.1f), Seg(p, new Vector2(0.34f, -0.05f), new Vector2(0.4f, 0.5f), 0.09f))));
+                case "camera":
+                    return p =>
+                    {
+                        float body = Poly(p, new[] { new Vector2(-0.75f, -0.5f), new Vector2(0.75f, -0.5f), new Vector2(0.75f, 0.32f), new Vector2(-0.75f, 0.32f) });
+                        float bump = Poly(p, new[] { new Vector2(-0.3f, 0.3f), new Vector2(0.3f, 0.3f), new Vector2(0.2f, 0.52f), new Vector2(-0.2f, 0.52f) });
+                        // Body with the lens ring cut out, and the lens glass inside it.
+                        float d = Mathf.Max(Mathf.Min(body, bump), -Ring(p, new Vector2(0f, -0.1f), 0.24f, 0.06f));
+                        return Mathf.Min(d, Circle(p, new Vector2(0f, -0.1f), 0.12f));
+                    };
+                case "cube":
+                    return p =>
+                    {
+                        var top = new Vector2(0f, 0.72f);
+                        var c = new Vector2(0f, 0.05f);
+                        var l = new Vector2(-0.62f, 0.38f); var r = new Vector2(0.62f, 0.38f);
+                        var bl = new Vector2(-0.62f, -0.32f); var br = new Vector2(0.62f, -0.32f);
+                        var bottom = new Vector2(0f, -0.66f);
+                        float w = 0.07f;
+                        float d = Seg(p, top, l, w);
+                        d = Mathf.Min(d, Seg(p, top, r, w));
+                        d = Mathf.Min(d, Seg(p, l, c, w));
+                        d = Mathf.Min(d, Seg(p, r, c, w));
+                        d = Mathf.Min(d, Seg(p, c, bottom, w));
+                        d = Mathf.Min(d, Seg(p, l, bl, w));
+                        d = Mathf.Min(d, Seg(p, r, br, w));
+                        d = Mathf.Min(d, Seg(p, bl, bottom, w));
+                        d = Mathf.Min(d, Seg(p, br, bottom, w));
+                        return d;
+                    };
+                case "speaker":
+                    return p =>
+                    {
+                        float body = Poly(p, new[] { new Vector2(-0.7f, -0.22f), new Vector2(-0.38f, -0.22f), new Vector2(0.02f, -0.6f), new Vector2(0.02f, 0.6f), new Vector2(-0.38f, 0.22f), new Vector2(-0.7f, 0.22f) });
+                        float w1 = Arc(p, new Vector2(0.05f, 0f), 0.32f, 0.065f, -0.85f, 0.85f);
+                        float w2 = Arc(p, new Vector2(0.05f, 0f), 0.58f, 0.065f, -0.9f, 0.9f);
+                        return Mathf.Min(body, Mathf.Min(w1, w2));
+                    };
                 case "globe":
                     return p =>
                     {
@@ -275,6 +312,8 @@ namespace PumpkinCarving
         public Color IconColor = new Color(1, 1, 1, 0);
         public Rect IconRect = new Rect(0.25f, 0.25f, 0.5f, 0.5f);
         public float RimWidth = 0.0015f, Mist, Press, Opacity = 1f;
+        /// <summary>How far the hover/selection glow reaches beyond the edge (m); capped inside the padding.</summary>
+        public float GlowWidth = 0.004f;
 
         public static UISurface Create(Transform parent, string name, Vector2 size, float radius, int queueOffset = 0)
         {
@@ -309,6 +348,7 @@ namespace PumpkinCarving
             m_Mpb.SetColor("_IconColor", Icon != null ? IconColor : new Color(0, 0, 0, 0));
             m_Mpb.SetVector("_IconRect", new Vector4(IconRect.x, IconRect.y, IconRect.width, IconRect.height));
             m_Mpb.SetVector("_Params", new Vector4(RimWidth, Mist, Press, Opacity));
+            m_Mpb.SetFloat("_GlowWidth", GlowWidth);
             m_Renderer.SetPropertyBlock(m_Mpb);
         }
 
@@ -333,6 +373,8 @@ namespace PumpkinCarving
         public float Pulse;
         public Color LabelColor = UITheme.Text, LabelActiveColor = UITheme.TextDark;
         public Color IconTint = UITheme.Text;
+        /// <summary>Hover / press glow colour (the flame buttons glow in their own colour).</summary>
+        public Color GlowColor = new Color(1f, 0.55f, 0.15f);
         public int Priority => 10;
 
         Vector2 m_Size;
@@ -484,7 +526,7 @@ namespace PumpkinCarving
             if (Label != null) Label.color = Toggled ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
             float breath = Pulse > 0f && Interactable ? Pulse * (0.55f + 0.45f * Mathf.Sin(Time.time * 3.2f)) : 0f;
             float glow = Mathf.Max(Mathf.Max(m_Hover * 0.9f, m_Flash), breath);
-            Surface.Glow = new Color(1f, 0.55f, 0.15f, glow);
+            Surface.Glow = new Color(GlowColor.r, GlowColor.g, GlowColor.b, glow);
             Surface.Press = m_Press;
             Surface.Opacity = Interactable ? 1f : 0.55f;
             Surface.Apply();

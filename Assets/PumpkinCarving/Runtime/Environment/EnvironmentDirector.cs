@@ -56,6 +56,7 @@ namespace PumpkinCarving
         void ApplyImmediate()
         {
             m_Platform.SetPassthrough(true);
+            m_Platform.SetFoveation(false);
             m_Rig.SetMood(LightingMood.Room, 0f);
             m_Rig.RevealRadius = -1f;
             SetShadowDistance(3.5f);
@@ -152,6 +153,7 @@ namespace PumpkinCarving
             m_Rig.SetMood(LightingMood.Hollow, 2.4f);
             Night = true;
             SetShadowDistance(12f);
+            m_Platform.SetFoveation(true);
             m_Bench.SetShadowCatcher(false);
             SurfaceManager.Instance?.SetReceiversVisible(false);
             m_Decor.Show(Decorations);
@@ -196,6 +198,7 @@ namespace PumpkinCarving
             m_Hollow.gameObject.SetActive(false);
             Mode = WorldMode.Passthrough;
             SetShadowDistance(3.5f);
+            m_Platform.SetFoveation(false);
             m_Bench.SetShadowCatcher(true);
             m_Bench.SetVirtualSupport(false);
             SurfaceManager.Instance?.SetReceiversVisible(true);

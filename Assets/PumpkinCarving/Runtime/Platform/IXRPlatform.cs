@@ -103,6 +103,10 @@ namespace PumpkinCarving
         void DestroyAnchor(object anchor);
 
         void Haptic(bool right, float amplitude, float seconds);
+        /// <summary>Starts the sensor features that need runtime permissions (after the user has been asked).</summary>
+        void StartFeatures();
+        /// <summary>Foveated rendering for the current scene: strong for the fill-heavy immersive world, light over passthrough.</summary>
+        void SetFoveation(bool heavyScene);
         void Tick();
         void Shutdown();
     }

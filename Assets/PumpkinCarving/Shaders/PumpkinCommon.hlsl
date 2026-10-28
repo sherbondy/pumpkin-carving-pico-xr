@@ -223,45 +223,41 @@ float PC_ShellTransmission(float depthFrac)
     return exp(-skinLeft * 3.2 - remaining * 2.5);
 }
 
-float3 PC_SkinAlbedo(float2 uv, float groove, float3 posOS, float variant)
+// Skin colour. `bake` is the pumpkin's skin noise at this uv, baked once per pumpkin
+// (ProceduralBake.Skin): x coarse mottling, y blemishes, z dents, w meridian streaks.
+float3 PC_SkinAlbedo(float2 uv, float groove, float4 bake)
 {
     float3 orangeA = float3(0.82, 0.17, 0.010);
     float3 orangeB = float3(0.60, 0.095, 0.005);
     float3 yellow = float3(0.88, 0.30, 0.020);
-    float3 p = posOS * 8.0 + variant * 13.7;
-    float n1 = PC_Fbm3(p);
+    float n1 = bake.x;
     float3 col = lerp(orangeB, orangeA, saturate(0.25 + n1 * 1.2));
     col = lerp(col, yellow, saturate((1.0 - groove) * 0.22 + (n1 - 0.5) * 0.25));
     // Grooves: deeper, browner.
     col = lerp(col, col * float3(0.62, 0.40, 0.25), smoothstep(0.45, 1.0, groove) * 0.75);
     // Fine vertical striations following the meridians.
-    float streak = PC_Noise2(float2(uv.x * 340.0, uv.y * 9.0)) * 0.65 + PC_Noise2(float2(uv.x * 900.0, uv.y * 3.0)) * 0.35;
-    col *= 1.0 + (streak - 0.5) * 0.10;
-    // Lenticel speckles.
+    col *= 1.0 + (bake.w - 0.5) * 0.10;
+    // Lenticel speckles (finer than the bake).
     float2 sc = float2(uv.x * 1400.0, uv.y * 600.0);
     float sp = PC_Hash12(floor(sc));
     float2 sf = frac(sc) - 0.5;
     col = lerp(col, yellow * 1.15, step(0.975, sp) * smoothstep(0.35, 0.1, length(sf)) * 0.55);
     // Stem end: dry green-brown scarring.
     float top = smoothstep(0.17, 0.03, uv.y);
-    float3 stemTone = lerp(float3(0.20, 0.17, 0.05), float3(0.42, 0.30, 0.08), PC_Noise2(uv * float2(80, 40)));
+    float3 stemTone = lerp(float3(0.20, 0.17, 0.05), float3(0.42, 0.30, 0.08), bake.z);
     col = lerp(col, stemTone, top * 0.85);
     // Blossom end.
     float bot = smoothstep(0.88, 0.99, uv.y);
     col = lerp(col, float3(0.45, 0.33, 0.12), bot * 0.85);
     // Weathering blemishes.
-    float bl = PC_Fbm3(posOS * 23.0 + 3.1 + variant);
-    col = lerp(col, col * float3(0.72, 0.60, 0.42), smoothstep(0.58, 0.72, bl) * 0.45);
+    col = lerp(col, col * float3(0.72, 0.60, 0.42), smoothstep(0.58, 0.72, bake.y) * 0.45);
     return col;
 }
 
 // Micro height used for bump mapping (meters, tiny).
-float PC_SkinHeight(float2 uv, float3 posOS)
+float PC_SkinHeight(float4 bake)
 {
-    float streak = PC_Noise2(float2(uv.x * 340.0, uv.y * 9.0));
-    float dents = PC_Noise3(posOS * 55.0);
-    float pores = PC_Noise2(float2(uv.x * 1400.0, uv.y * 600.0));
-    return streak * 0.00008 + dents * 0.00045 + pores * 0.00004;
+    return bake.w * 0.00008 + bake.z * 0.00045;
 }
 
 // Flesh colour by depth fraction (0 just under the rind, 1 at the inner wall).

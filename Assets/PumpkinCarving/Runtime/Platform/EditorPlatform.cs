@@ -56,6 +56,8 @@ namespace PumpkinCarving
         public bool TryLocateAnchor(object anchor, out Pose pose) { pose = default; return false; }
         public void DestroyAnchor(object anchor) { }
         public void Haptic(bool right, float amplitude, float seconds) { }
+        public void StartFeatures() { }
+        public void SetFoveation(bool heavyScene) { }
         public void Tick() { }
         public void Shutdown() { }
     }

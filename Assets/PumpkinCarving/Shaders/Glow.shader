@@ -47,17 +47,22 @@ Shader "PumpkinCarving/Glow"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                float3 c = TransformObjectToWorld(float3(0, 0, 0));
+                float3 src = TransformObjectToWorld(float3(0, 0, 0));
                 float scale = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
                 float size = UNITY_ACCESS_INSTANCED_PROP(Props, _Size) * scale;
+                // Pull slightly towards the eye so halos don't clip into their source. Along the line of
+                // sight, not the view axis: an offset along the view axis slid the halo sideways off its
+                // source whenever the head turned, differently for each eye.
+                float3 toEye = GetCameraPositionWS() - src;
+                float dist = length(toEye);
+                float3 c = src + toEye / max(dist, 1e-4) * min(size * 0.25, dist * 0.5);
                 float3 viewC = TransformWorldToView(c);
                 float2 corner = (v.uv - 0.5) * size;
-                // Pull slightly towards the camera so halos don't clip into their source.
-                float3 viewP = viewC + float3(corner, 0) + float3(0, 0, size * 0.25);
+                float3 viewP = viewC + float3(corner, 0);
                 o.positionCS = TransformWViewToHClip(viewP);
                 o.uv = v.uv;
                 o.color = UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
-                o.posWS = c;
+                o.posWS = src;
                 return o;
             }
 

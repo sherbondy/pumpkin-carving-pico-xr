@@ -38,6 +38,10 @@ namespace PumpkinCarving
         static Material s_Shell, s_Flesh, s_Stem;
 
         static readonly int k_CarveMask = Shader.PropertyToID("_CarveMask");
+        static readonly int k_SkinBake = Shader.PropertyToID("_SkinBake");
+
+        /// <summary>The skin's noise, baked once in UV space (sampled instead of computed per pixel).</summary>
+        public RenderTexture SkinBake { get; private set; }
         static readonly int k_Shape = Shader.PropertyToID("_Shape");
         static readonly int k_CandlePos = Shader.PropertyToID("_CandlePosWS");
         static readonly int k_CandleColor = Shader.PropertyToID("_CandleColor");
@@ -70,6 +74,10 @@ namespace PumpkinCarving
 
             m_OuterMesh = PumpkinMeshBuilder.BuildShell(Shape, segU, segV, false);
             m_Outer = MakePart("Outer", m_OuterMesh, ShellMaterial, transform);
+            // Fine meridian streaks need ~2 texels per stripe on a carving pumpkin seen up close.
+            ProceduralBake.Release(SkinBake);
+            SkinBake = carvable ? ProceduralBake.Skin(m_OuterMesh, Variant, 2048, 512)
+                : ProceduralBake.Skin(m_OuterMesh, Variant, detail >= 1 ? 512 : 256, detail >= 1 ? 128 : 64);
             m_Outer.shadowCastingMode = ShadowCastingMode.On;
 
             if (carvable || detail >= 1)
@@ -138,6 +146,7 @@ namespace PumpkinCarving
             float intensity = Candle != null ? Candle.Intensity : 0f;
             m_Mpb.Clear();
             m_Mpb.SetTexture(k_CarveMask, CurrentMask);
+            if (SkinBake != null) m_Mpb.SetTexture(k_SkinBake, SkinBake);
             m_Mpb.SetVector(k_Shape, Shape.ShaderShape);
             m_Mpb.SetVector(k_CandlePos, new Vector4(flame.x, flame.y, flame.z, intensity));
             m_Mpb.SetColor(k_CandleColor, Candle != null ? Candle.LightColor : Color.black);
@@ -158,6 +167,29 @@ namespace PumpkinCarving
         {
             hit = default;
             return ShellCollider != null && ShellCollider.Raycast(ray, out hit, maxDistance);
+        }
+
+        Vector2 m_FocusDir;
+        float m_FocusV, m_FocusWeight;
+
+        /// <summary>Records carving at <paramref name="uv"/> (weighted by how much), so exports can face the carving.</summary>
+        public void NoteCarving(Vector2 uv, float weight)
+        {
+            if (weight <= 0f) return;
+            float a = uv.x * MathUtil.TwoPi;
+            m_FocusDir += new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * weight;
+            m_FocusV += uv.y * weight;
+            m_FocusWeight += weight;
+        }
+
+        /// <summary>The middle of the carving so far (UV), if anything has been carved.</summary>
+        public bool TryGetCarveFocus(out Vector2 uv)
+        {
+            uv = default;
+            if (m_FocusWeight <= 0f || m_FocusDir.sqrMagnitude < 1e-8f) return false;
+            float a = Mathf.Atan2(m_FocusDir.y, m_FocusDir.x);
+            uv = new Vector2(Mathf.Repeat(a / MathUtil.TwoPi, 1f), m_FocusV / m_FocusWeight);
+            return true;
         }
 
         /// <summary>Radial penetration of a world point below the outer surface (positive = inside the skin).</summary>
@@ -181,6 +213,7 @@ namespace PumpkinCarving
         {
             All.Remove(this);
             Canvas?.Dispose();
+            ProceduralBake.Release(SkinBake);
             ObjectUtil.SafeDestroy(m_OuterMesh);
             ObjectUtil.SafeDestroy(m_InnerMesh);
             ObjectUtil.SafeDestroy(m_StemMesh);

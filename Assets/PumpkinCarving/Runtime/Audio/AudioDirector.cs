@@ -6,7 +6,7 @@ namespace PumpkinCarving
 {
     public enum Sfx
     {
-        Click, Hover, Pop, Drill, Stamp, Thunk, Ignite, Whoosh, Sparkle, Chime, Flap, Owl, Undo, Snap, BlowOut,
+        Click, Hover, Pop, Drill, Stamp, Thunk, Ignite, Whoosh, Sparkle, Chime, Flap, Owl, Undo, Snap, BlowOut, Shutter,
     }
 
     public enum Loop { Knife, Gouge, Etch, Wind, Crickets, Crackle, Music }
@@ -27,11 +27,36 @@ namespace PumpkinCarving
         int m_Next;
         public bool Ready { get; private set; }
         public float MusicVolume { get; set; } = 0.32f;
-        public bool MusicOn { get; set; } = true;
+
+        const string k_MusicPref = "PumpkinCarving.Music", k_SfxPref = "PumpkinCarving.Sounds";
+
+        /// <summary>The music box waltz (remembered).</summary>
+        public bool MusicOn
+        {
+            get => PlayerPrefs.GetInt(k_MusicPref, 1) == 1;
+            set { PlayerPrefs.SetInt(k_MusicPref, value ? 1 : 0); PlayerPrefs.Save(); }
+        }
+
+        /// <summary>
+        /// Everything that isn't music: carving, clicks, pops, and the hollow's wind and crickets
+        /// (remembered).
+        /// </summary>
+        public bool SoundsOn
+        {
+            get => m_SoundsOn;
+            set
+            {
+                m_SoundsOn = value;
+                PlayerPrefs.SetInt(k_SfxPref, value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+        bool m_SoundsOn = true;
 
         void Awake()
         {
             Instance = this;
+            m_SoundsOn = PlayerPrefs.GetInt(k_SfxPref, 1) == 1;
             for (int i = 0; i < 10; i++)
             {
                 var go = new GameObject("Sfx" + i);
@@ -66,6 +91,7 @@ namespace PumpkinCarving
             m_Sfx[Sfx.Undo] = UndoSound(); yield return null;
             m_Sfx[Sfx.Snap] = Snap(syn); yield return null;
             m_Sfx[Sfx.BlowOut] = BlowOut(syn); yield return null;
+            m_Sfx[Sfx.Shutter] = Shutter(syn); yield return null;
             m_Loops[Loop.Knife] = CarveLoop(syn, 1900f, 2.2f, 0.75f, "KnifeLoop"); yield return null;
             m_Loops[Loop.Gouge] = CarveLoop(syn, 850f, 1.4f, 0.55f, "GougeLoop"); yield return null;
             m_Loops[Loop.Etch] = CarveLoop(syn, 3600f, 3.0f, 0.9f, "EtchLoop"); yield return null;
@@ -78,7 +104,7 @@ namespace PumpkinCarving
 
         public void Play(Sfx s, Vector3 position, float pitch = 1f, float volume = 1f)
         {
-            if (!m_Sfx.TryGetValue(s, out var clip) || clip == null) return;
+            if (!m_SoundsOn || !m_Sfx.TryGetValue(s, out var clip) || clip == null) return;
             var src = m_Pool[m_Next];
             m_Next = (m_Next + 1) % m_Pool.Count;
             src.transform.position = position;
@@ -131,6 +157,7 @@ namespace PumpkinCarving
                 var src = kv.Value;
                 float target = m_LoopTargets.TryGetValue(kv.Key, out var t) ? t : 0f;
                 if (kv.Key == Loop.Music) target *= MusicOn ? 1f : 0f;
+                else if (!m_SoundsOn) target = 0f;
                 float rate = kv.Key == Loop.Knife || kv.Key == Loop.Gouge || kv.Key == Loop.Etch ? 14f : 0.8f;
                 src.volume = Mathf.MoveTowards(src.volume, target, Time.deltaTime * rate);
                 if (src.volume <= 0.0001f && target <= 0f && src.isPlaying) src.Stop();
@@ -149,6 +176,21 @@ namespace PumpkinCarving
                 b[i] = Mathf.Sin(2f * Mathf.PI * f * t) * Synth.Env(t, 0.001f, 0.012f) + s.Noise() * Synth.Env(t, 0.0005f, 0.002f) * 0.3f;
             }
             return Synth.ToClip("Click", b, true, 0.5f);
+        }
+
+        /// <summary>A camera shutter: the blades snap open and shut, with a little mechanical whirr.</summary>
+        static AudioClip Shutter(Synth s)
+        {
+            var b = Synth.Buffer(0.22f);
+            var bp = new Synth.BandPass();
+            for (int i = 0; i < b.Length; i++)
+            {
+                float t = i / (float)Synth.Rate;
+                float clack = Synth.Env(t, 0.0005f, 0.008f) + 0.8f * Synth.Env(Mathf.Max(0f, t - 0.075f), 0.0005f, 0.01f) * (t > 0.075f ? 1f : 0f);
+                float whirr = Synth.Env(t, 0.01f, 0.06f) * 0.25f * Mathf.Sin(2f * Mathf.PI * 180f * t);
+                b[i] = bp.Process(s.Noise(), 3200f, 1.4f) * clack + whirr;
+            }
+            return Synth.ToClip("Shutter", b, true, 0.6f);
         }
 
         static AudioClip Hover()

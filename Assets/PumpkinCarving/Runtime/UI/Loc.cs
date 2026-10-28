@@ -166,6 +166,7 @@ namespace PumpkinCarving
             { "Spirit", "鬼火" },
             { "Night", "夜晚" },
             { "Music", "音乐" },
+            { "Sounds", "音效" },
             { "Lighting it carves a lid, drops in a candle and brings on the night. Watch the shadows it throws!", "点灯时会切出盖子、放入蜡烛，夜幕随之降临。看看它投下的光影吧！" },
 
             // World tab
@@ -189,18 +190,51 @@ namespace PumpkinCarving
 
             // Flow messages and context hints
             { "Getting your pumpkin ready...", "正在准备你的南瓜……" },
-            { "Happy Halloween! Touch the pumpkin to carve, or look at it and pinch.", "万圣节快乐！用指尖触碰南瓜来雕刻，或看着它捏合手指。" },
+            { "Happy Halloween! Touch the pumpkin with a fingertip to carve.", "万圣节快乐！用指尖触碰南瓜来雕刻。" },
             { "Happy Halloween! Click and drag on the pumpkin to carve.", "万圣节快乐！在南瓜上点击并拖动即可雕刻。" },
             { "Cutting a lid and lighting the candle...", "正在切盖子、点蜡烛……" },
             { "Happy Halloween! Spin the pumpkin and watch the shadows dance.", "万圣节快乐！转动南瓜，看光影起舞。" },
             { "Carving your pattern...", "正在雕刻图案……" },
-            { "Touch the pumpkin with your fingertip, or look at it and pinch to carve.", "用指尖触碰南瓜，或看着它捏合手指来雕刻。" },
+            { "Touch the pumpkin with your fingertip to carve. Pinch and drag to turn it.", "用指尖触碰南瓜来雕刻。捏合拖动可转动南瓜。" },
+            { "Carve by touching the pumpkin with a fingertip. Pinch and drag to turn it.", "请用指尖触碰南瓜来雕刻。捏合拖动可转动它。" },
             { "Click and drag on the pumpkin to carve.", "在南瓜上点击并拖动来雕刻。" },
             { "Try a spooky flame colour!", "试试诡异的火焰颜色吧！" },
             { "Light it up for the full jack-o'-lantern.", "点亮蜡烛，完成你的南瓜灯。" },
             { "Welcome to Spooky Hollow.", "欢迎来到幽灵谷。" },
             { "Your pumpkin lives in your room.", "你的南瓜就在你的房间里。" },
             { "Classic patterns, ready to carve.", "经典图案，随时开刻。" },
+            { "Some features are off. You can allow them in the headset's Settings, under this app's permissions.", "部分功能已关闭，可在头显的系统设置中为本应用开启相应权限。" },
+
+            // Share tab
+            { "Share", "分享" },
+            { "Snap a photo", "拍张照片" },
+            { "360° spin GIF", "360° 旋转动图" },
+            { "3D model (GLB)", "3D 模型 (GLB)" },
+            { "Your pumpkin's portrait appears here", "南瓜的照片会显示在这里" },
+            { "Save your pumpkin to the headset's Files app.", "把你的南瓜保存到头显的“文件”应用。" },
+            { "Show it off: a photo, a spinning GIF or a 3D model.", "秀出来：照片、旋转动图或 3D 模型。" },
+            { "Say cheese!", "说“茄子”！" },
+            { "Photo saved to {0}", "照片已保存到 {0}" },
+            { "Filming a spin... {0}", "正在拍摄旋转动画…… {0}" },
+            { "Making the GIF... {0}", "正在生成动图…… {0}" },
+            { "GIF saved to {0}", "动图已保存到 {0}" },
+            { "Sculpting a 3D model...", "正在生成 3D 模型……" },
+            { "Model saved to {0} ({1})", "模型已保存到 {0}（{1}）" },
+            { "Couldn't save: {0}", "保存失败：{0}" },
+
+            // Permission card
+            { "Before we carve...", "开始雕刻之前……" },
+            { "Carve-o'-Lantern uses your headset's sensors to set a pumpkin on your real table and let you carve it with your hands. It doesn't save or send any of this data.",
+              "南瓜灯工坊会使用头显的传感器，把南瓜放到你真实的桌面上，并让你用双手雕刻。这些数据不会被保存或发送。" },
+            { "Hand tracking", "手势追踪" },
+            { "Carve with your fingertips and press buttons.", "用指尖雕刻，并按下按钮。" },
+            { "Eye tracking", "眼动追踪" },
+            { "Look at a button and pinch to press it.", "看向按钮并捏合手指即可按下。" },
+            { "Spatial data", "空间数据" },
+            { "Find your tables and keep your pumpkin where you put it.", "识别你的桌面，让南瓜留在你放的位置。" },
+            { "Continue", "继续" },
+            { "Look at Continue for a moment, or press it.", "注视“继续”片刻，或直接按下。" },
+            { "Answer the headset's prompts to continue.", "请在头显的系统提示中作答以继续。" },
         };
     }
 }

@@ -3,8 +3,8 @@ using UnityEngine;
 namespace PumpkinCarving
 {
     /// <summary>
-    /// Shows the current tool: riding on the dominant fingertip / controller when it is near the
-    /// pumpkin, otherwise as a ghost at the gaze/ray cursor with a ring showing the brush size.
+    /// Shows the current tool: riding on the fingertip / controller near the pumpkin, or as a ghost at
+    /// a carving ray's cursor (mouse, emulator) with a ring showing the brush size.
     /// </summary>
     public sealed class ToolVisualizer : MonoBehaviour
     {
@@ -94,11 +94,10 @@ namespace PumpkinCarving
             {
                 show = false;
                 // Who holds the tool, in order:
-                //  1. a direct stroke: the finger/controller doing it;
-                //  2. an indirect stroke (gaze + pinch, ray + trigger): the spot being cut, even when
-                //     the pinching hand is right next to the pumpkin;
-                //  3. a fingertip within touching distance of the skin (about to carve directly);
-                //  4. a gaze/ray hovering the pumpkin: a ghost tool at the cursor;
+                //  1. a direct stroke: the finger/controller doing it, at the smoothed tip the cut follows;
+                //  2. a ray stroke (mouse, emulator stand-in hand): the spot being cut;
+                //  3. a fingertip within touching distance of the skin (about to carve);
+                //  4. a carving ray hovering the pumpkin: a ghost tool at the cursor;
                 //  5. otherwise a hand or controller near the pumpkin just holds it.
                 bool haveCursor = m_Ctrl.TryGetCursor(out var cpos, out var cnormal, out bool cursorCarving, out _);
                 Pointer tipPointer = null;
@@ -114,7 +113,7 @@ namespace PumpkinCarving
                 if (tipPointer != null)
                 {
                     show = true;
-                    pos = tipPointer.Tip;
+                    m_Ctrl.TryGetTip(tipPointer, out pos);
                     rot = Quaternion.LookRotation(tipPointer.TipForward, tipPointer.TipUp);
                     carving = directStroke;
                 }

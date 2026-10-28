@@ -55,20 +55,25 @@ The kitchen frames are screen captures from the PICO Emulator.</sub>
 | --- | --- |
 | **Carve** | Six tools: Knife (cuts all the way through, so closed shapes pop out as chunks), Gouge, Etcher (scrapes the skin), Drill, Stamps (cookie-cutter shapes), and Regrow (undoes carving where you paint). Sizes S/M/L, turntable spin, Undo, New pumpkin. The tools are only in your hands while this tab is open, so reaching past the pumpkin on the other tabs can't nick it. |
 | **Stencils** | Eight classic patterns: Classic Jack, Fright Night, Boo!, Witch's Moon, Bat Swarm, Black Cat, Grinning Skull, Spider's Web. Picking one pounces a dotted guide onto the side of the pumpkin facing you. Trace the guide with the Knife on the Carve tab, or press **Auto-Carve**. |
-| **Light** | **Light it up!** carves a zig-zag lid, drops in a candle and turns the room to night. Five flame colours (Classic, Ghostly, Witchy, Blood, Spirit). Music toggle. |
+| **Light** | **Light it up!** carves a zig-zag lid, drops in a candle and turns the room to night. Five flame colours (Classic, Ghostly, Witchy, Blood, Spirit), each glowing in its own colour on hover. Night, Music and Sounds toggles (Sounds mutes carving, clicks and the hollow's wind and crickets but not the music; both are remembered). |
 | **World** | **Your Room** (passthrough) or **Spooky Hollow** (fully immersive, revealed by an ember ring that spreads out from the pumpkin). Halloween decorations on/off, **Place on a surface**, Night, and the language toggle (English / 中文). |
+| **Share** | **Snap a photo** (1600×1600 JPEG), a **360° spin GIF** (48 frames, 400×400) or a **3D model** (GLB, about 100k triangles and 2–2.5 MB: a watertight shell with the carving as real holes and dents, textured from a 1024×512 colour atlas painted from the pumpkin's skin and carve mask; a lit jack-o'-lantern also gets a glow texture as emission). The Share tab previews the model spinning under its own studio lights. Photos and GIFs face the carving; in your room they're shot against a little studio backdrop, in Spooky Hollow against the hollow. Files go to `Pictures/Carve-o-Lantern` and `Download/Carve-o-Lantern`, which the headset's Files app shows. |
 
 **Inputs**
 
-- **Hands, direct:** touch the pumpkin with your index fingertip to carve. Bring a fingertip
-  close to the skin and the tool jumps into your hand. Poke the panel buttons.
-- **Hands, eye-hand (indirect):** look at a spot and pinch. The pinch comes from the runtime's
+- **Hands, direct (carving):** touch the pumpkin with your index fingertip to carve. Bring a
+  fingertip close to the skin and the tool jumps into your hand. Carving is touch-only: the
+  fingertip goes through a One-Euro filter, contact is judged against the envelope over the
+  lobe crests (so a stroke glides across the grooves instead of breaking up), and the cut is
+  drawn as a smooth curve a few frames behind the finger. Samples taken while the finger pulls
+  out are dropped, and a new stroke needs the fingertip to pull back 1.2 cm (or move 3 cm
+  away) and a 0.35 s pause, so a lift or a bounce never nicks the skin.
+- **Hands, eye-hand (indirect):** look at a button and pinch. The pinch comes from the runtime's
   hand-interaction pinch value, as in the PICO Interaction Pack, with a fingertip-distance
-  check as backup. While you hold the pinch, moving your hand drags the cut across the
-  surface, and the tool is drawn where it's cutting rather than on your finger. Without eye
-  tracking, the hand's aim ray is used instead. Look at the turntable rim and pinch-drag to
-  spin it.
-- **Controllers:** point and pull the trigger to carve, press buttons, or spin the turntable.
+  check as backup. Without eye tracking, the hand's aim ray is used instead. A pinch on the
+  pumpkin or the turntable rim grabs the turntable: drag to spin it.
+- **Controllers:** carve by touching with the controller's tip; point and pull the trigger to
+  press buttons or spin the turntable.
 - **Placement:** pinch the glowing **Place on a surface** button floating above and behind
   the pumpkin (or *World → Place on a real surface*). The station then follows your aim across
   detected surfaces within 2.5 m of you. Farther spots, and surfaces less than 30 cm below
@@ -76,14 +81,21 @@ The kitchen frames are screen captures from the PICO Emulator.</sub>
   tree-stump pedestal raises it to carving height. Pinch to drop it, which creates a spatial
   anchor. At startup the app picks the closest suitable table in front of you automatically.
 - **PICO Emulator:** set the emulator's Interaction Mode to eye-hand. The mouse is your eyes
-  and a click is a pinch, so click the panel, or click and drag on the pumpkin to carve. The
-  simulated hand has no real fingers, so direct touch is off there. Controller mode works too.
+  and a click is a pinch, so click the panel. The simulated hand has no real fingers, so it
+  carves along its ray instead (click and drag on the pumpkin). Controller mode works too.
 - **Night relight (passthrough):** a premultiplied night overlay dims the camera feed. The real
   surfaces under and around the pumpkin get candle light, the projected jack-o'-lantern face,
   and soft shadows. Candles, ghosts and bats float around the room.
 
 **Launch.** There's no Unity splash screen: the app switches passthrough on in its first frame
 and shows a small title card over your room while it looks for a table.
+
+**Permissions.** Unity's automatic prompt at launch is off (`unityplayer.SkipPermissionsDialog`),
+and eye tracking, plane detection and anchors don't start until the user has answered. If hand
+tracking, eye tracking or spatial data hasn't been granted yet, a card over passthrough says what
+each one is for. **Continue** (a fingertip, a controller, or just looking at it for a moment,
+since hands may not be allowed yet) brings up the headset's own prompts. Declined features fall
+back: no planes means the station starts on the floor, no eye tracking means the hand ray.
 
 **Languages.** English and Simplified Chinese (简体中文). The app follows the headset's system
 language (any Chinese locale picks Simplified Chinese), and *World → 中文 / English* switches
@@ -160,7 +172,13 @@ validate the spatial frame), `probe` (logs every input channel twice a second fo
 while you use the app normally; `adb logcat | grep Probe`), `zfight` and `lathes` (Editor
 close-ups of the turntable on its support and of the lathe-built props, for rendering
 regressions), `checks` (Editor regressions for the Carve-tab-only tools, the Place handle,
-out-of-reach drops and the Chinese UI), and `film` (Editor only, see below).
+out-of-reach drops and the Chinese UI; add `-permissionCard` to photograph the permission
+card), `touch` (a simulated fingertip carves across the lobes, lifts off while sliding and
+bounces: expect one unbroken cut, no tail and no extra stroke), `share` (photo, GIF and GLB
+exports into `Exports/`), `exportperf` (headset: each export a few times by day, lit at night
+and in the Hollow, logging in-app frame times and missed frames as `[Perf] END export …`), `castle` (the haunted house and the owl from several angles, and the
+window apparition), `perf` (headset: GPU time in Spooky Hollow from fixed views while
+switching suspects off one at a time), and `film` (Editor only, see below).
 
 ### Recording the walkthrough
 
@@ -176,6 +194,34 @@ $U -batchmode -projectPath . -buildTarget Android \
 Docs/make-media.sh /tmp/carve-film
 ```
 
+## Performance
+
+Targets the headset's refresh rate (90 Hz; the system drops it to 72 Hz on low battery).
+
+- **Baked noise.** The Hollow's ground, the night sky's clouds and the pumpkin skin used to
+  evaluate procedural noise per pixel (the ground alone cost 15–20 ms of GPU time). They're now
+  baked into textures on the GPU when built (`ProceduralBake`, `Shaders/Bake.shader`).
+- **Foveated rendering** while in Spooky Hollow (eye-tracked where available).
+- On a PICO 4 Ultra, Spooky Hollow went from 25–43 ms of GPU time per frame (21–34 FPS) when
+  looking at the pumpkin or the stump to about 9.7 ms (90 FPS); the room scene is about 7.8 ms.
+- **Exports stay off the main thread.** The main thread only queues GPU work: pixels come back
+  through `AsyncGPUReadback` straight into native memory, and JPEG/GIF encoding, the model build
+  and file writes run on a worker. Automatic garbage collection is held while an export runs
+  (a collection would stop every thread) and catches up incrementally afterwards.
+- **Pipeline warm-up.** Vulkan builds a pipeline the first time a shader variant is drawn into a
+  new kind of target, which stalls that frame (the first photo, the first night, the first visit
+  to the Hollow). `PipelineWarmup` warms a recording of the app's graphics states on job threads
+  at launch. To refresh the recording after shader or rendering changes, run the export
+  autopilot with tracing on a headset and copy the result into Resources:
+
+  ```sh
+  adb shell am start -n com.pumpkincarving.carveolantern/com.unity3d.player.UnityPlayerActivity \
+      -e autopilot exportperf -e traceStates 1
+  # wait for "[Pipelines] Trace: ... saved=True" in logcat, then:
+  adb pull /sdcard/Android/data/com.pumpkincarving.carveolantern/files/PipelineStates.graphicsstate \
+      Assets/PumpkinCarving/Resources/PipelineStates.bytes
+  ```
+
 ## Architecture
 
 All of the content is in `Assets/PumpkinCarving` and generated procedurally at runtime: pumpkin
@@ -190,6 +236,9 @@ OFL fonts (two Latin fonts and a Noto Sans CJK SC subset).
   6.1.1 crash where a log-level event arrives on a Java thread.
 - `Runtime/Environment`: lighting moods, MR receivers on detected planes, night overlay,
   decorations, Spooky Hollow.
+- `Runtime/Export`: the Share tab's photographer (an off-screen camera and studio), GIF encoder
+  (median-cut palette, ordered dither, LZW), model builder (marching squares over the carve
+  mask) and the writer that saves into the shared Pictures / Download folders via MediaStore.
 - `Runtime/Interaction`, `UI`, `Audio`, `Testing`.
 
 ## Known limitations

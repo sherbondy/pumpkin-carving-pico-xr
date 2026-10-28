@@ -50,9 +50,24 @@ namespace PumpkinCarving
             m_Head = head;
             IsEmulator = DetectEmulator();
 #if ENABLE_PICO_XR_SDK
+            PXR_Manager.VstDisplayStatusChanged += OnVstStatus;
+#endif
+        }
+
+        bool m_FeaturesStarted;
+
+        /// <summary>
+        /// Starts eye tracking, plane detection and spatial anchors. Deferred until the user has
+        /// answered the permission prompts (the runtime would otherwise prompt on its own, over a
+        /// black screen, before the app has shown anything).
+        /// </summary>
+        public void StartFeatures()
+        {
+            if (m_FeaturesStarted) return;
+            m_FeaturesStarted = true;
+#if ENABLE_PICO_XR_SDK
             InitEyeTracking();
             StartMixedReality();
-            PXR_Manager.VstDisplayStatusChanged += OnVstStatus;
 #endif
         }
 
@@ -563,6 +578,32 @@ namespace PumpkinCarving
             try { PXR_Manager.EnableVideoSeeThrough = true; }
             catch (Exception e) { Debug.LogWarning("[PicoPlatform] Early VST failed: " + e.Message); }
 #endif
+        }
+
+        /// <summary>
+        /// Foveated rendering: level -1 (off) to 3 (top), optionally following the eyes (ETFR).
+        /// The periphery is shaded at lower density, which is where most of the GPU time goes.
+        /// </summary>
+        public static bool SetFoveation(int level, bool eyeTracked)
+        {
+#if ENABLE_PICO_XR_SDK
+            try
+            {
+                bool ok = PXR_FoveationRendering.SetFoveationLevel((FoveationLevel)Mathf.Clamp(level, -1, 3), eyeTracked);
+                Debug.Log($"[PicoPlatform] Foveation level={level} eyeTracked={eyeTracked} ok={ok}");
+                return ok;
+            }
+            catch (Exception e) { Debug.LogWarning("[PicoPlatform] Foveation failed: " + e.Message); }
+#endif
+            return false;
+        }
+
+        public void SetFoveation(bool heavyScene)
+        {
+            // High in Spooky Hollow, where every pixel runs a lit procedural shader; low over
+            // passthrough, where the GPU has headroom and panel text stays sharpest. Following the
+            // eyes when they're tracked, so full detail is wherever you look.
+            SetFoveation(heavyScene ? 2 : 0, EyeTrackingAvailable && !IsEmulator);
         }
 
         public void SetPassthrough(bool on)

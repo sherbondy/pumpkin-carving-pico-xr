@@ -10,6 +10,7 @@ Shader "PumpkinCarving/PumpkinShell"
     Properties
     {
         [NoScaleOffset] _CarveMask ("Carve Mask", 2D) = "black" {}
+        [NoScaleOffset] _SkinBake ("Skin Noise (baked)", 2D) = "grey" {}
         _Shape ("Shape (Rxz, Ry, Thickness, Rm)", Vector) = (0.145, 0.116, 0.022, 0.116)
         _CandlePosWS ("Candle (xyz pos, w intensity)", Vector) = (0, 0, 0, 0)
         _CandleColor ("Candle Color", Color) = (1, 0.55, 0.2, 1)
@@ -27,6 +28,8 @@ Shader "PumpkinCarving/PumpkinShell"
 
         TEXTURE2D(_CarveMask);
         SAMPLER(sampler_CarveMask);
+        TEXTURE2D(_SkinBake);
+        SAMPLER(sampler_SkinBake);
 
         CBUFFER_START(UnityPerMaterial)
             float4 _CarveMask_TexelSize;
@@ -197,7 +200,7 @@ Shader "PumpkinCarving/PumpkinShell"
                     Ns = normalize(T * nTS.x + B * nTS.y + N * nTS.z);
                     float rind = 1.0 - smoothstep(0.03, 0.075, hitDepth);
                     float3 flesh = PC_FleshAlbedo(hitDepth, hitUV, i.positionOS);
-                    float3 rindCol = PC_SkinAlbedo(hitUV, i.groove, i.positionOS, _Variant) * float3(0.85, 0.75, 0.55);
+                    float3 rindCol = PC_SkinAlbedo(hitUV, i.groove, SAMPLE_TEXTURE2D(_SkinBake, sampler_SkinBake, hitUV)) * float3(0.85, 0.75, 0.55);
                     albedo = lerp(flesh, rindCol, rind);
                     rough = 0.42;
                     f0 = 0.03;
@@ -215,7 +218,8 @@ Shader "PumpkinCarving/PumpkinShell"
                 }
                 else
                 {
-                    albedo = PC_SkinAlbedo(uv, i.groove, i.positionOS, _Variant);
+                    float4 skin = SAMPLE_TEXTURE2D(_SkinBake, sampler_SkinBake, uv);
+                    albedo = PC_SkinAlbedo(uv, i.groove, skin);
                     // Stencil transfer marks (pounced pin pricks + marker).
                     float guide = saturate(m0.b * 1.4);
                     albedo = lerp(albedo, float3(0.035, 0.018, 0.012), guide * 0.88);
@@ -223,7 +227,7 @@ Shader "PumpkinCarving/PumpkinShell"
                     f0 = 0.04;
                     wrap = 0.3;
                     ao = lerp(1.0, 0.5, smoothstep(0.45, 1.0, i.groove));
-                    Ns = PC_PerturbNormal(N, posWS, PC_SkinHeight(uv, i.positionOS) * s);
+                    Ns = PC_PerturbNormal(N, posWS, PC_SkinHeight(skin) * s);
                     emission = candle * PC_ShellTransmission(0.0) * float3(1.0, 0.4, 0.08);
                 }
 

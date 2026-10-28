@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -27,7 +28,11 @@ namespace PumpkinCarving
         /// <summary>"Place" button floating above and behind the pumpkin, so moving it is always one pinch away.</summary>
         public UIButton3D PlaceHandle { get; private set; }
         public LightingRig Rig { get; private set; }
+        /// <summary>Photo, 360° GIF and 3D model exports (Share tab).</summary>
+        public ShareController Share { get; private set; }
         public bool Ready { get; private set; }
+        /// <summary>Sensor permissions the user declined (features fall back without them).</summary>
+        public List<string> DeniedPermissions { get; private set; } = new List<string>();
         public bool OnDevice { get; private set; }
 
         StencilDesign m_PendingDesign;
@@ -61,6 +66,7 @@ namespace PumpkinCarving
             // blocks for a while (starting plane detection alone can take most of a second).
             var loading = LoadingCard.Show(transform, Head);
             yield return null;
+            PipelineWarmup.Begin();
             Platform = OnDevice ? new PicoPlatform(trackingSpace, Head) : (IXRPlatform)new EditorPlatform(transform);
             if (!OnDevice) gameObject.AddComponent<EditorCameraRig>().Init(Head);
             Debug.Log($"[PumpkinApp] Platform: {Platform.Name} (device={OnDevice}) Unity {Application.unityVersion}");
@@ -72,9 +78,24 @@ namespace PumpkinCarving
             Input.Init(Platform, Head);
             gameObject.AddComponent<SurfaceManager>().Init(Platform);
 
+            // Explain the sensor permissions over passthrough and only then let the headset ask,
+            // instead of system prompts over a black screen before anything has appeared.
+            var missing = PermissionGate.Missing();
+            if (missing.Count > 0)
+            {
+                loading.Dismiss();
+                var gate = PermissionGate.Show(transform, Head, missing);
+                while (!gate.Done) yield return null;
+                DeniedPermissions = new List<string>(gate.Denied);
+                Destroy(gate.gameObject);
+                loading = LoadingCard.Show(transform, Head);
+            }
+            Platform.StartFeatures();
+
             Bench = Workbench.Create(transform);
             Carving = gameObject.AddComponent<CarvingController>();
             Carving.Init(Input);
+            Carving.Bench = Bench;
             Auto = new GameObject("AutoCarver").AddComponent<AutoCarver>();
             Auto.transform.SetParent(transform, false);
             Auto.Init(Carving);
@@ -84,6 +105,7 @@ namespace PumpkinCarving
             Placement.Placed += () => Panel?.Flash("Placed! It's anchored to your room now.", 4f);
             Placement.Rejected += msg => Panel?.Flash(msg, 3f);
             Carving.BlockedAttempt += OnBlockedCarve;
+            Carving.PinchedPumpkin += OnPinchedPumpkin;
 
             // Wait for a valid head pose before placing things relative to it. Position can arrive a
             // few frames before orientation (the emulator reports identity rotation at first), and a
@@ -102,6 +124,8 @@ namespace PumpkinCarving
 
             Environment = gameObject.AddComponent<EnvironmentDirector>();
             Environment.Init(Platform, Head, Rig, Bench);
+            Share = gameObject.AddComponent<ShareController>();
+            Share.Init(this);
             Panel = CarvingPanel.Build(transform, this);
             Panel.Recenter(true);
             PlaceHandle = UIButton3D.Create(Bench.transform, "PlaceHandle", new Vector2(0.16f, 0.034f), "Place on a surface", IconFactory.Get("pin"), 0.0115f, true);
@@ -114,7 +138,10 @@ namespace PumpkinCarving
             Environment.StartAmbience();
             AudioDirector.Instance?.Play(Sfx.Chime, Bench.PumpkinCenter, 1f, 0.6f);
             CarveFX.Instance?.Sparkle(Bench.PumpkinCenter + Vector3.up * 0.15f, 30);
-            Panel.Flash(OnDevice ? "Happy Halloween! Touch the pumpkin to carve, or look at it and pinch." : "Happy Halloween! Click and drag on the pumpkin to carve.", 8f);
+            Panel.Flash(OnDevice ? "Happy Halloween! Touch the pumpkin with a fingertip to carve." : "Happy Halloween! Click and drag on the pumpkin to carve.", 8f);
+
+            if (DeniedPermissions.Count > 0)
+                Panel.Flash("Some features are off. You can allow them in the headset's Settings, under this app's permissions.", 8f);
 
             var pilot = AutoPilot.FromLaunchArgs();
             if (pilot != null) gameObject.AddComponent<AutoPilot>().Run(this, pilot);
@@ -128,9 +155,10 @@ namespace PumpkinCarving
 
             // Prefer a real table in front of you (plane detection may need a moment).
             DetectedSurface table = null;
-            for (float t = 0f; t < 4f && OnDevice && !Platform.SpatialFrameReady; t += Time.deltaTime)
+            bool spatial = !DeniedPermissions.Contains(PermissionGate.Spatial);
+            for (float t = 0f; t < 4f && OnDevice && spatial && !Platform.SpatialFrameReady; t += Time.deltaTime)
                 yield return null;
-            for (float t = 0f; t < (OnDevice ? 1.5f : 0f) && table == null; t += Time.deltaTime)
+            for (float t = 0f; t < (OnDevice && spatial ? 1.5f : 0f) && table == null; t += Time.deltaTime)
             {
                 table = FindTable(head.position, fwd);
                 if (table == null) yield return null;
@@ -342,6 +370,15 @@ namespace PumpkinCarving
                 Panel.Flash("Open the Carve tab to pick up your tools.", 3f);
         }
 
+        float m_LastPinchHint = -100f;
+
+        void OnPinchedPumpkin()
+        {
+            if (!Ready || Time.time - m_LastPinchHint < 25f) return;
+            m_LastPinchHint = Time.time;
+            Panel.Flash("Carve by touching the pumpkin with a fingertip. Pinch and drag to turn it.", 5f);
+        }
+
         bool m_HandlePlaced;
 
         void UpdatePlaceHandle()
@@ -391,11 +428,12 @@ namespace PumpkinCarving
             if (tab == CarvingPanel.Tab.Carve)
             {
                 if (Carving.StrokeCount == 0)
-                    return OnDevice ? "Touch the pumpkin with your fingertip, or look at it and pinch to carve." : "Click and drag on the pumpkin to carve.";
+                    return OnDevice ? "Touch the pumpkin with your fingertip to carve. Pinch and drag to turn it." : "Click and drag on the pumpkin to carve.";
                 return CarveTools.Get(Carving.Tool).Hint;
             }
             if (tab == CarvingPanel.Tab.Light) return Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit ? "Try a spooky flame colour!" : "Light it up for the full jack-o'-lantern.";
             if (tab == CarvingPanel.Tab.World) return Environment.Mode == WorldMode.Immersive ? "Welcome to Spooky Hollow." : "Your pumpkin lives in your room.";
+            if (tab == CarvingPanel.Tab.Share) return "Show it off: a photo, a spinning GIF or a 3D model.";
             return "Classic patterns, ready to carve.";
         }
 
@@ -403,6 +441,7 @@ namespace PumpkinCarving
 
         void Update()
         {
+            PipelineWarmup.Poll();
             if (!Ready) return;
             UpdateCarvingActive();
             UpdatePlaceHandle();

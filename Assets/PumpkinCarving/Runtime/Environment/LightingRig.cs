@@ -80,7 +80,8 @@ namespace PumpkinCarving
             ground = new Color(0.025f, 0.025f, 0.03f),
             sunColor = new Color(0.62f, 0.72f, 1f),
             sunIntensity = 0.55f,
-            sunEuler = new Vector3(32f, -150f, 0f),
+            // Moonlight comes from the moon you can see in the sky.
+            sunEuler = Quaternion.LookRotation(-SpookyHollow.MoonDirection).eulerAngles,
             exposure = 1.1f,
             saturation = 1.0f,
             fogColor = new Color(0.075f, 0.075f, 0.14f),

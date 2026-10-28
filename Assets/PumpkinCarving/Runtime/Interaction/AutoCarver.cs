@@ -98,6 +98,7 @@ namespace PumpkinCarving
         public IEnumerator Carve(Pumpkin p, StencilDesign d, Vector2 center)
         {
             if (p == null || p.Canvas == null || Running) yield break;
+            p.NoteCarving(center, 1f);
             m_Pumpkin = p;
             if (Transferred != d || TransferCenter != center)
                 yield return Transfer(p, d, center);

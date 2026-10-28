@@ -13,12 +13,16 @@ MonoBehaviour:
   m_Name: PumpkinAssets
   m_EditorClassIdentifier: PumpkinCarving.Runtime::PumpkinCarving.PumpkinAssets
   shaders:
+  - {fileID: 4800000, guid: 28dd74e47151a4647908b51475e157f3, type: 3}
   - {fileID: 4800000, guid: 55e57ba1db96e4c9fae302bd24d77591, type: 3}
+  - {fileID: 4800000, guid: 1cd63ee07e20641cda94415074cd1295, type: 3}
   - {fileID: 4800000, guid: 304640768d85546e889fcb69526266ae, type: 3}
   - {fileID: 4800000, guid: f321e185e71ee489998d24c772f014c4, type: 3}
   - {fileID: 4800000, guid: e53cd76343a3949f7b2bfa655f99dab4, type: 3}
   - {fileID: 4800000, guid: e22fd697ef5f34dbb902f9c833a726a2, type: 3}
   - {fileID: 4800000, guid: 178daf8a9fcc1421d93e90b858b93b10, type: 3}
+  - {fileID: 4800000, guid: 993bd31815ae44e09876d6584ba34582, type: 3}
+  - {fileID: 4800000, guid: fc2c8fd183fb240619a2206e8454820d, type: 3}
   - {fileID: 4800000, guid: aa140e45d9897439b9445db840c91f67, type: 3}
   - {fileID: 4800000, guid: ea04767d59e2f47beb03b11067254f83, type: 3}
   - {fileID: 4800000, guid: d6e6eb5c2473e4a0db8b69e37e47a9bf, type: 3}

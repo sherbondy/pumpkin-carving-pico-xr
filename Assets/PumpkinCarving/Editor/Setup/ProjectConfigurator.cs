@@ -110,6 +110,8 @@ namespace PumpkinCarving.EditorTools
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.03f, 0.02f, 0.05f);
+            // CPU/GPU frame times for in-app profiling (FrameTimingManager); negligible overhead.
+            PlayerSettings.enableFrameTimingStats = true;
             EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
 
             // Both input backends: the PICO SDK debugger and some samples still call UnityEngine.Input.

@@ -120,14 +120,28 @@ namespace PumpkinCarving
             return 1f - bulge;
         }
 
-        float RadialFactor(float phi, float st, float ct)
+        /// <summary>
+        /// How far (local meters) the surface at (u,v) sits below the envelope over the lobe crests:
+        /// 0 on a crest, the groove's depth at the bottom of a groove.
+        /// </summary>
+        public float RibDip(float u, float v)
+        {
+            float phi = u * MathUtil.TwoPi;
+            float theta = Mathf.Clamp01(v) * Mathf.PI;
+            float st = Mathf.Sin(theta), ct = Mathf.Cos(theta);
+            float m = RadialFactor(phi, st, ct), hull = RadialFactor(phi, st, ct, true);
+            var e = new Vector2(Rxz * st, Ry * ct);
+            return Mathf.Max(0f, e.magnitude * (hull - m));
+        }
+
+        float RadialFactor(float phi, float st, float ct, bool crestEnvelope = false)
         {
             int n = m_LobeAmp.Length;
             float lc = LobeCoord(phi);
             float fl = Mathf.Floor(lc);
             float t = lc - fl;
             int idx = (((int)fl % n) + n) % n;
-            float s = 2f * t - 1f;
+            float s = crestEnvelope ? 0f : 2f * t - 1f;
             float bulge = Mathf.Pow(Mathf.Sqrt(Mathf.Max(0f, 1f - s * s)), Params.ribRoundness);
 
             float poleFade = Mathf.Lerp(0.55f, 1f, MathUtil.Smooth01(st / 0.55f));

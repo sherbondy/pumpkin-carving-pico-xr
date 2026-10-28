@@ -24,6 +24,13 @@ Shader "PumpkinCarving/EnvLit"
 
         HLSLINCLUDE
         #include "PumpkinCommon.hlsl"
+        // Spooky Hollow ground, baked once (ProceduralBake): x = 1 / macro extent, y = 1 / detail tile.
+        TEXTURE2D(_PC_GroundMacro);
+        SAMPLER(sampler_PC_GroundMacro);
+        TEXTURE2D(_PC_GroundDetail);
+        SAMPLER(sampler_PC_GroundDetail);
+        float4 _PC_GroundParams;
+
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseColor;
             float4 _Emission;
@@ -119,24 +126,18 @@ Shader "PumpkinCarving/EnvLit"
                     albedo *= lerp(1.05, 0.35, cracks) * lerp(0.85, 1.1, PC_Noise3(pOS * 9.0 * s));
                     h = ridges * 0.008;
                 }
-                else if (mode == 4) // ground: grass, dirt, fallen leaves
+                else if (mode == 4) // ground: grass, dirt, fallen leaves (baked, see ProceduralBake)
                 {
-                    float f = PC_Fbm2(pWS.xz * 0.35 * s);
-                    float g = PC_Fbm2(pWS.xz * 2.4 * s + 3.0);
+                    float4 M = SAMPLE_TEXTURE2D(_PC_GroundMacro, sampler_PC_GroundMacro, pWS.xz * _PC_GroundParams.x + 0.5);
+                    float4 D = SAMPLE_TEXTURE2D(_PC_GroundDetail, sampler_PC_GroundDetail, pWS.xz * _PC_GroundParams.y);
+                    float g = D.r;
                     float3 grass = float3(0.045, 0.07, 0.03) * lerp(0.7, 1.3, g);
-                    float3 dirt = float3(0.09, 0.06, 0.04) * lerp(0.7, 1.2, PC_Noise2(pWS.xz * 9.0 * s));
-                    float3 col = lerp(grass, dirt, smoothstep(0.4, 0.7, f + (g - 0.5) * 0.3));
-                    float2 lc = pWS.xz * 9.0 * s;
-                    float2 cell = floor(lc);
-                    float2 jit = PC_Hash22(cell) - 0.5;
-                    float2 q = frac(lc) - 0.5 - jit * 0.5;
-                    float ang = PC_Hash12(cell + 7.0) * 6.28;
-                    q = float2(q.x * cos(ang) - q.y * sin(ang), q.x * sin(ang) + q.y * cos(ang));
-                    q.x *= 1.8;
-                    float leaf = step(0.955, PC_Hash12(cell)) * smoothstep(0.22, 0.12, length(q)) * smoothstep(0.3, 0.6, PC_Fbm2(pWS.xz * 0.5));
-                    float3 leafCol = lerp(float3(0.16, 0.05, 0.015), float3(0.22, 0.12, 0.02), PC_Hash12(cell + 3.0));
+                    float3 dirt = float3(0.09, 0.06, 0.04) * lerp(0.7, 1.2, D.a);
+                    float3 col = lerp(grass, dirt, smoothstep(0.4, 0.7, M.r + (g - 0.5) * 0.3));
+                    float leaf = D.g * M.g;
+                    float3 leafCol = lerp(float3(0.16, 0.05, 0.015), float3(0.22, 0.12, 0.02), D.b);
                     albedo *= lerp(col, leafCol, leaf);
-                    h = (g * 0.01 + leaf * 0.002);
+                    h = g * 0.01 + leaf * 0.002;
                     rough = 0.9;
                 }
                 else if (mode == 5) // wax

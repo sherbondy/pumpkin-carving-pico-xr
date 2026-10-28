@@ -14,6 +14,7 @@ Shader "PumpkinCarving/UIPanel"
         _IconColor ("Icon Color", Color) = (1, 1, 1, 0)
         _IconRect ("Icon Rect (x, y, w, h) in uv", Vector) = (0.25, 0.25, 0.5, 0.5)
         _Params ("Params (rimWidth, mist, press, opacity)", Vector) = (0.0015, 0, 0, 1)
+        _GlowWidth ("Glow Width (m)", Float) = 0.004
     }
 
     SubShader
@@ -38,6 +39,7 @@ Shader "PumpkinCarving/UIPanel"
             SAMPLER(sampler_Icon);
             CBUFFER_START(UnityPerMaterial)
                 float4 _Size, _Top, _Bottom, _Rim, _Glow, _IconColor, _IconRect, _Params;
+                float _GlowWidth;
             CBUFFER_END
 
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -97,8 +99,12 @@ Shader "PumpkinCarving/UIPanel"
                 float3 pm = ic.rgb * _IconColor.rgb * ia + col * a * (1.0 - ia);
                 a = ia + a * (1.0 - ia);
 
-                // Outer glow (hover / selected).
-                float glow = _Glow.a * exp(-max(d, 0.0) / max(pad * 0.35, 1e-4)) * (1.0 - inside);
+                // Outer glow (hover / selected): follows the rounded edge and fades to exactly zero
+                // well inside the quad, so it never shows the quad's square edge or spills onto
+                // neighbouring buttons.
+                float reach = clamp(_GlowWidth, 1e-4, pad * 0.85);
+                float t = saturate(max(d, 0.0) / reach);
+                float glow = _Glow.a * (1.0 - t) * (1.0 - t) * exp(-t * 2.0) * (1.0 - inside);
                 float3 outCol = pm + _Glow.rgb * glow;
                 float outA = a + glow * 0.6;
                 return half4(outCol, saturate(outA)) * _Params.w;
