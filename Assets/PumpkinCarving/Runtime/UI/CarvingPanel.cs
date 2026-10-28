@@ -382,7 +382,10 @@ namespace PumpkinCarving
         Transform m_ModelMini;
         MeshFilter m_ModelMiniFilter;
         Material m_ModelMat;
+        float m_ModelShownAt, m_ModelYaw;
         float m_Flash;
+
+        const float k_ModelSpin = 40f, k_ModelLead = 35f;
 
         void BuildSharePage()
         {
@@ -456,11 +459,15 @@ namespace PumpkinCarving
                 m_ModelMat.SetTexture("_BaseMap", share.ModelAlbedo);
                 m_ModelMat.SetTexture("_GlowMap", share.ModelGlow != null ? share.ModelGlow : Texture2D.blackTexture);
                 m_ModelMat.SetFloat("_Glow", share.ModelGlow != null ? 1f : 0f);
+                // Start a little before face-on, so the carving swings round to face you.
+                var f = share.ModelFacing;
+                m_ModelYaw = Mathf.Atan2(f.x, -f.z) * Mathf.Rad2Deg - k_ModelLead;
+                m_ModelShownAt = Time.time;
             }
             m_ModelMini.gameObject.SetActive(showModel);
             if (showModel)
             {
-                m_ModelMini.localRotation = Quaternion.Euler(-12f, Time.time * 40f, 0f);
+                m_ModelMini.localRotation = Quaternion.Euler(-12f, m_ModelYaw + (Time.time - m_ModelShownAt) * k_ModelSpin, 0f);
                 // Studio lights fixed to the panel (you're on its -z side): key from the upper
                 // left, a cool fill from the right, a warm rim from behind.
                 var pt = transform;
@@ -695,5 +702,13 @@ namespace PumpkinCarving
         public UIButton3D LightButton => m_LightButton;
         public UIButton3D AutoButton => m_AutoButton;
         public UIButton3D WorldNightButton => m_WorldNightButton;
+        public IReadOnlyList<UIButton3D> FlameButtons => m_FlameButtons;
+        public UIButton3D PhotoButton => m_PhotoButton;
+        public UIButton3D GifButton => m_GifButton;
+        public UIButton3D ModelButton => m_ModelButton;
+        public UIButton3D LanguageButton => m_LangButton;
+        public Transform SharePreview => m_Preview.transform;
+        /// <summary>How far the model preview has turned past face-on (degrees, 0..360).</summary>
+        public float ModelPreviewTurn => Mathf.Repeat((Time.time - m_ModelShownAt) * k_ModelSpin - k_ModelLead, 360f);
     }
 }

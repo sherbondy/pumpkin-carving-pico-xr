@@ -50,6 +50,8 @@ namespace PumpkinCarving
         public Mesh ModelPreview { get; private set; }
         public Texture2D ModelAlbedo { get; private set; }
         public Texture2D ModelGlow { get; private set; }
+        /// <summary>The direction the model's carving faces (pumpkin-local), so the preview can turn it towards you.</summary>
+        public Vector3 ModelFacing { get; private set; } = Vector3.back;
         public event Action Flashed;
 
         RenderTexture m_PhotoPreview;
@@ -222,6 +224,9 @@ namespace PumpkinCarving
             var parts = PumpkinModelExporter.Parts(pumpkin);
             var shape = pumpkin.Shape;
             bool lit = pumpkin.Candle != null && pumpkin.Candle.Lit;
+            var facing = pumpkin.TryGetCarveFocus(out var focus)
+                ? shape.Normal(focus.x, focus.y)
+                : pumpkin.transform.InverseTransformDirection(m_App.Head.transform.position - pumpkin.transform.position);
             while (!read) yield return null;
             if (mask == null) { Fail("GPU readback failed"); yield break; }
 
@@ -246,6 +251,7 @@ namespace PumpkinCarving
             {
                 // Hand the preview over a frame at a time (mesh, then textures) to keep frames even.
                 ReleaseModelPreview();
+                ModelFacing = facing;
                 ModelPreview = model.ToMesh();
                 yield return null;
                 ModelAlbedo = model.Texture(false);

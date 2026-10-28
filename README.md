@@ -2,15 +2,54 @@
 
 <p align="center">
   <a href="Docs/media/walkthrough.mp4"><img src="Docs/media/teaser.gif" width="720"
-    alt="Carving with the knife, auto-carving a stencil, lighting the candle, cycling flame colours and stepping into Spooky Hollow"></a>
+    alt="Carving with the knife, auto-carving a stencil, lighting the candle, picking a flame colour on the panel, sharing a photo, stepping into Spooky Hollow and a figure appearing in the haunted manor's window"></a>
   <br>
-  <sub>▶ <a href="Docs/media/walkthrough.mp4"><b>Watch the full walkthrough</b></a> (82 s, 1080p MP4)</sub>
+  <sub>▶ <a href="Docs/media/walkthrough.mp4"><b>Watch the full walkthrough</b></a> (2 min, 1080p MP4)</sub>
 </p>
 
 A mixed-reality pumpkin-carving studio for **PICO OS 6** (PICO XR mode, Unity 6). Carve a
-photoreal pumpkin with your fingertip, eyes + pinch, or controllers. You can also transfer a
-classic stencil and auto-carve it, then light a flickering candle inside and enjoy your
-jack-o'-lantern on your real kitchen table or out in the immersive *Spooky Hollow*.
+photoreal pumpkin with your fingertip or a controller, or transfer a classic stencil and
+auto-carve it. Then light a flickering candle inside and enjoy your jack-o'-lantern on your real
+kitchen table or out in the immersive *Spooky Hollow*. When it's done, share it as a photo, a
+spinning GIF or a 3D model.
+
+## What's new
+
+<table>
+  <tr>
+    <td width="50%"><img src="Docs/media/share.gif" alt="Share tab: snapping a photo, filming a 360° GIF and the 3D model turning in the preview"></td>
+    <td width="50%"><b>Share your pumpkin.</b> A new <i>Share</i> tab saves a well-framed
+      <b>photo</b> (1600×1600), a <b>360° spin GIF</b> or a <b>3D model</b> (textured, watertight
+      GLB) to the headset's Files app. The preview shows each one, and the model turns round to
+      face you. Encoding and saving run on a worker thread, so the frame rate holds while it works.</td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/export-photo.jpg" alt="The photo the Share tab saved: a lit jack-o'-lantern on a studio backdrop"><br><sub><b>A real export:</b> the photo saved during the walkthrough, lit at night.</sub></td>
+    <td><img src="Docs/media/export-spin.gif" alt="The 360° GIF the Share tab saved"><br><sub>…and the 360° GIF, exactly as saved. The GLB is <a href="Docs/media/jack-o-lantern.glb"><code>jack-o-lantern.glb</code></a>; open it in any glTF viewer.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/haunted-manor.jpg" alt="Gothic haunted manor on the hill under the full moon"><br><sub><b>A haunted manor</b> now crowns the hill: one solid, grounded silhouette with a tower, spire and glowing windows.</sub></td>
+    <td><img src="Docs/media/window-apparition.jpg" alt="A vampire silhouette with red eyes in a lit gothic window"><br><sub>Every half minute or so a light sputters on in a window, and a witch or a vampire slides into view.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/owl.jpg" alt="Owl with glowing eyes perched on a branch"><br><sub><b>The owl</b> perches on a real branch, talons round the bark, and glances about.</sub></td>
+    <td><img src="Docs/media/flame-hover.jpg" alt="Light tab with the Witchy flame button glowing purple under the gaze"><br><sub><b>Softer, rounded hover glows</b>, and each flame button glows in its own colour. Separate <i>Music</i> and <i>Sounds</i> toggles.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/permissions.jpg" alt="Permission card explaining hand tracking, eye tracking and spatial data"><br><sub><b>Permissions, explained first.</b> The app comes up over passthrough and says what each sensor is for before the headset asks.</sub></td>
+    <td><img src="Docs/media/panel-chinese.jpg" alt="The carving panel in Simplified Chinese"><br><sub><b>简体中文.</b> The whole UI in Simplified Chinese, following the system language or the World tab's toggle.</sub></td>
+  </tr>
+</table>
+
+Also new under the hood:
+- **Smoother hand carving.** Strokes glide across the ribs and grooves instead of breaking up.
+- **No accidental carving.** Lifting the finger or bouncing back won't carve; a new stroke needs a
+  clear pull-back and a short pause. Carving is direct-touch only; eyes and pinch drive the UI.
+- **A steady 90 FPS in Spooky Hollow** on a PICO 4 Ultra (it was 21–34 FPS looking at the
+  pumpkin; see [Performance](#performance)).
+- **Moonlight that stays put.** The Hollow's lights no longer swim with head movement.
+
+## Gallery
 
 <table>
   <tr>
@@ -23,11 +62,15 @@ jack-o'-lantern on your real kitchen table or out in the immersive *Spooky Hollo
   </tr>
   <tr>
     <td><img src="Docs/media/flame-colours.jpg" alt="Purple witchy flame glowing through the carved face"><br><sub><b>Five flame colours</b>, from classic amber to witchy violet.</sub></td>
-    <td><img src="Docs/media/portal.jpg" alt="Ember ring revealing Spooky Hollow around the pumpkin"><br><sub><b>Step through the portal.</b> An ember ring swaps your room for Spooky Hollow.</sub></td>
+    <td><img src="Docs/media/share-model.jpg" alt="Share tab with the exported 3D model turning in the preview"><br><sub><b>Share</b> as a photo, a 360° GIF or a GLB model, previewed on the panel.</sub></td>
   </tr>
   <tr>
+    <td><img src="Docs/media/portal.jpg" alt="Ember ring revealing Spooky Hollow around the pumpkin"><br><sub><b>Step through the portal.</b> An ember ring swaps your room for Spooky Hollow.</sub></td>
     <td><img src="Docs/media/spooky-hollow.jpg" alt="Jack-o'-lantern on a tree stump in a foggy graveyard"><br><sub><b>Spooky Hollow</b>: fog, fireflies, a pumpkin patch and drifting ghosts.</sub></td>
+  </tr>
+  <tr>
     <td><img src="Docs/media/hollow-moon.jpg" alt="Full moon behind a bare tree"><br><sub>Look up for the moon, bats and floating candles.</sub></td>
+    <td><img src="Docs/media/share-photo.jpg" alt="Share tab after snapping a photo, the lantern beside it"><br><sub>The photo appears in the preview with a flash, beside the lantern it came from.</sub></td>
   </tr>
 </table>
 
@@ -43,7 +86,8 @@ itself, and at night the relight darkens the room around the glowing lantern:
 
 <sub>The walkthrough and gallery are rendered in the Unity Editor, which stands in a simple
 simulated room for passthrough (see [Recording the walkthrough](#recording-the-walkthrough)).
-The kitchen frames are screen captures from the PICO Emulator.</sub>
+The photo, GIF and GLB are what the Share tab saved during that recording. The kitchen frames
+are screen captures from the PICO Emulator.</sub>
 
 - Package: `com.pumpkincarving.carveolantern` · version 1.0.0 (code 1)
 - Unity 6000.2.6f2 · URP 17.2 · PICO Unity SDK 6.1.1 (`com.bytedance.pico.xr`) · XR Hands 1.9 · Input System
@@ -184,13 +228,16 @@ switching suspects off one at a time), and `film` (Editor only, see below).
 
 The `film` scenario plays a scripted tour with smooth camera moves. The game clock is locked to
 30 fps, so every frame is written to disk however long it takes to render. It also saves
-2560×1440 stills at the marquee moments. `Docs/make-media.sh` then adds the title and end cards
-and encodes the README media into `Docs/media` (needs ffmpeg and ImageMagick 7):
+2560×1440 stills at the marquee moments, marks where each segment starts (with its caption) in
+`marks.tsv`, and keeps the Share tab's real photo, GIF and GLB. `-permissionCard` adds the launch
+permission card as a still. `Docs/make-media.sh` then builds everything in `Docs/media`: the
+walkthrough (title card, permission card, captioned film with NEW badges, end card), the teaser
+and Share GIFs, the stills, and the exported files (needs ffmpeg and ImageMagick 7):
 
 ```sh
 $U -batchmode -projectPath . -buildTarget Android \
    -executeMethod PumpkinCarving.EditorTools.PlayModeRunner.Run \
-   -autopilot film -autopilotCapture /tmp/carve-film -autopilotQuit -logFile film.log
+   -autopilot film -autopilotCapture /tmp/carve-film -autopilotQuit -permissionCard -logFile film.log
 Docs/make-media.sh /tmp/carve-film
 ```
 

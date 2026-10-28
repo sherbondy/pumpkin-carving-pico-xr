@@ -966,8 +966,10 @@ namespace PumpkinCarving
             Pose(Wide());
             yield return null;
             m_Recorder.Begin(m_App.Head, Path.Combine(m_Spec.CaptureDir, "frames"), 30);
+            File.Delete(Path.Combine(m_Spec.CaptureDir, "marks.tsv"));
 
             // 1. Establishing: glide in to the carving station.
+            Mark("intro", "");
             MoveTo(Overview(), 4f);
             yield return Wait(4.3f);
 
@@ -975,6 +977,7 @@ namespace PumpkinCarving
             Pose(Front(0.62f, 0.2f, -18f));
             var pk = bench.Pumpkin;
             var center = m_App.FrontUV();
+            Mark("knife", "Carve it yourself: knife, gouge, etcher, drill and stamps");
             Orbit(0.62f, 0.5f, 0.2f, 0.14f, -18f, 10f, 10.5f);
             m_App.Carving.SelectTool(CarveTool.Knife);
             var circle = new List<Vector2>();
@@ -1019,6 +1022,7 @@ namespace PumpkinCarving
             m_App.Input.Scripted = null;
             yield return Wait(0.6f);
             // Give the turntable a flick to show the work off.
+            Mark("spin", "");
             MoveTo(Front(0.78f, 0.28f, 0f), 1.4f);
             bench.Nudge(240f);
             yield return Wait(2.6f);
@@ -1030,6 +1034,7 @@ namespace PumpkinCarving
             bench.SpinTo(0f);
             yield return Wait(1.0f);
             m_App.Panel.ShowTab(CarvingPanel.Tab.Stencils);
+            Mark("stencils", "Or pick one of eight classic stencils");
             MoveTo(PanelView(0.4f), 1.3f);
             yield return Wait(1.6f);
             m_App.Panel.StencilCards[0].SimulateClick();
@@ -1040,6 +1045,7 @@ namespace PumpkinCarving
             yield return Wait(1.6f);
 
             // 4. Auto-Carve, orbiting slowly as the pieces pop out.
+            Mark("autocarve", "...and let Auto-Carve follow the pattern");
             Orbit(0.55f, 0.6f, 0.17f, 0.2f, -12f, 22f, 8.5f);
             m_App.Panel.AutoButton.SimulateClick();
             yield return Wait(3.4f);
@@ -1049,6 +1055,7 @@ namespace PumpkinCarving
             yield return Wait(1.2f);
 
             // 5. Light it up: lid, candle, nightfall.
+            Mark("lightup", "Light it up: a lid, a candle, and the room turns to night");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Light);
             MoveTo(Front(0.95f, 0.34f, 18f), 1.2f);
             yield return Wait(1.3f);
@@ -1059,27 +1066,70 @@ namespace PumpkinCarving
             yield return Wait(1.2f);
             Still("01_hero_lantern");
 
-            // 6. Flame colours while it spins.
-            MoveTo(Front(0.5f, 0.1f, 0f), 1.0f);
-            yield return Wait(1.1f);
-            foreach (var style in new[] { FlameStyle.Ghostly, FlameStyle.Witchy, FlameStyle.Bloodmoon, FlameStyle.Classic })
+            // 6. Flame colours, picked on the panel: each button glows in its own colour as you
+            //    look at it.
+            MoveTo(PanelAndPumpkin(0.62f), 1.3f);
+            yield return Wait(1.5f);
+            Mark("flames", "NEW  ·  Each flame colour glows as you look at it");
+            var flames = m_App.Panel.FlameButtons;
+            foreach (var i in new[] { 1, 3, 4, 2 })
             {
-                m_App.SetFlameStyle(style);
-                yield return Wait(1.3f);
-                if (style == FlameStyle.Witchy) Still("08_flame_witchy");
+                yield return Press(flames[i], 0.75f, i == 2 ? "08b_flame_hover" : null);
+                yield return Wait(0.75f);
             }
+            ReleasePointer();
+            MoveTo(Front(0.5f, 0.1f, 0f), 1.0f);
+            yield return Wait(1.3f);
+            Still("08_flame_witchy");
             bench.Nudge(150f);
             yield return Wait(1.6f);
 
-            // 7. The relit room: projected face, floating candles, ghosts and bats.
+            // 7. Share: a photo, a 360° GIF, then the 3D model turning in the preview.
+            m_App.SetFlameStyle(FlameStyle.Classic);
+            m_App.Panel.ShowTab(CarvingPanel.Tab.Share);
+            MoveTo(PanelAndPumpkin(0.5f, 0.62f), 1.4f);
+            yield return Wait(1.6f);
+            Mark("share", "NEW  ·  Share: a photo, a 360° GIF or a 3D model");
+            var share = m_App.Share;
+            yield return Press(m_App.Panel.PhotoButton, 0.6f);
+            guard = 0f;
+            while (share.Busy && guard < 10f) { guard += Time.deltaTime; yield return null; }
+            yield return Wait(1.4f);
+            Still("12_share_photo");
+            CopyLatestExport(".jpg");
+            yield return Press(m_App.Panel.GifButton, 0.6f);
+            yield return Wait(1.2f);
+            Still("12b_share_filming");
+            guard = 0f;
+            while (share.Busy && guard < 15f) { guard += Time.deltaTime; yield return null; }
+            yield return Wait(1.0f);
+            CopyLatestExport(".gif");
+            yield return Press(m_App.Panel.ModelButton, 0.6f);
+            ReleasePointer();
+            guard = 0f;
+            while (share.Busy && guard < 15f) { guard += Time.deltaTime; yield return null; }
+            CopyLatestExport(".glb");
+            var pv = m_App.Panel.SharePreview;
+            var close = pv.position - pv.forward * 0.24f + pv.right * 0.05f;
+            MoveTo(new Pose(close, Quaternion.LookRotation(pv.position - close, Vector3.up)), 1.4f);
+            yield return Wait(1.6f);
+            // The still as the carving swings round towards you.
+            guard = 0f;
+            while (guard < 10f && (m_App.Panel.ModelPreviewTurn < 335f || m_App.Panel.ModelPreviewTurn > 345f)) { guard += Time.deltaTime; yield return null; }
+            Still("13_share_model");
+            yield return Wait(1.6f);
+
+            // 8. The relit room: projected face, floating candles, ghosts and bats.
+            Mark("night", "");
             MoveTo(Wide(), 2.6f);
             yield return Wait(3.2f);
             Still("07_night_room");
 
-            // 8. Step through the portal into Spooky Hollow.
+            // 9. Step through the portal into Spooky Hollow.
             m_App.Panel.ShowTab(CarvingPanel.Tab.World);
             MoveTo(Front(1.3f, 0.5f, 10f), 1.5f);
             yield return Wait(1.6f);
+            Mark("portal", "Step through the portal into Spooky Hollow");
             m_App.Environment.SetMode(WorldMode.Immersive);
             Orbit(1.3f, 1.65f, 0.5f, 0.62f, 10f, 0f, 4.5f);
             yield return Wait(1.9f);
@@ -1087,27 +1137,155 @@ namespace PumpkinCarving
             yield return Wait(2.8f);
 
             m_App.Panel.gameObject.SetActive(false); // it would chase the orbiting camera
+            Mark("hollow", "Spooky Hollow, now a steady 90 FPS on the headset");
             Orbit(1.0f, 0.85f, 0.34f, 0.26f, 0f, 150f, 8f);
             yield return Wait(4.2f);
             Still("10_hollow");
             yield return Wait(4.0f);
+
+            // 10. The haunted manor on the hill: a light sputters on in a window, and a figure
+            //     slides into view. Then the owl on its branch.
+            var hollow = FindFirstObjectByType<SpookyHollow>();
+            if (hollow != null)
+            {
+                var eye = bench.PumpkinCenter + m_Front * 0.6f + Vector3.up * 0.45f;
+                var house = hollow.HouseCenter + Vector3.up * 4f;
+                Mark("manor", "NEW  ·  A haunted manor on the hill. Watch the window...");
+                m_Recorder.FieldOfView = 18f;
+                Pose(new Pose(eye, Quaternion.LookRotation(house - eye)));
+                Glide(new Pose(eye, Quaternion.LookRotation(house + Vector3.up * 0.5f - eye)), 15f, 2.2f);
+                yield return Wait(2.0f);
+                Still("14_manor");
+                // Closer, in front of the house, as a light sputters on and a figure slides in.
+                hollow.TriggerWindowApparition();
+                var w0 = hollow.HouseCenter + hollow.HouseFront * 17f + Vector3.up * 4f;
+                m_Recorder.FieldOfView = 26f;
+                Pose(new Pose(w0, Quaternion.LookRotation(hollow.ApparitionWindow - w0)));
+                Glide(new Pose(w0, Quaternion.LookRotation(hollow.ApparitionWindow - w0)), 17f, 3.6f);
+                yield return Wait(3.1f);
+                Still("15_apparition");
+                yield return Wait(2.0f);
+
+                // The owl on its branch, talons round the bark.
+                var owl = hollow.OwlPosition;
+                var of = hollow.OwlForward;
+                Mark("owl", "NEW  ·  The owl, perched on its branch");
+                m_Recorder.FieldOfView = 42f;
+                var o0 = owl + of * 0.9f + Vector3.up * 0.05f;
+                var look = owl - Vector3.up * 0.12f;
+                Pose(new Pose(o0, Quaternion.LookRotation(look - o0)));
+                Glide(new Pose(o0, Quaternion.LookRotation(look - o0)), 34f, 3.6f);
+                yield return Wait(2.2f);
+                Still("16_owl");
+                yield return Wait(1.6f);
+                m_Recorder.FieldOfView = 50f;
+            }
+
             var c = bench.PumpkinCenter;
             var skyPos = c + m_Front * 0.6f + Vector3.up * 0.4f;
+            Mark("sky", "");
+            Pose(Front(1.0f, 0.3f, 150f));
             MoveTo(new Pose(skyPos, Quaternion.LookRotation(new Vector3(-0.2f, 0.45f, 0f) + -m_Front)), 2.5f);
             yield return Wait(3.0f);
             Still("11_hollow_sky");
 
-            // 9. Home again.
+            // 11. Home again, and the whole kit in Simplified Chinese.
             m_App.Panel.gameObject.SetActive(true);
+            Mark("home", "");
             MoveTo(Front(1.2f, 0.45f), 1.5f);
             yield return Wait(1.6f);
             m_App.Environment.SetMode(WorldMode.Passthrough);
             yield return Wait(3.0f);
             m_App.Environment.SetNight(false, 1.5f);
+            MoveTo(PanelView(0.42f), 1.6f);
+            yield return Wait(2.0f);
+            Mark("lang", "NEW  ·  English or Simplified Chinese");
+            yield return Press(m_App.Panel.LanguageButton, 0.7f);
+            ReleasePointer();
+            yield return Wait(1.8f);
+            Still("17_panel_zh");
+            yield return Wait(0.6f);
             MoveTo(Overview(), 2.5f);
             yield return Wait(3.0f);
             m_Recorder.End();
+            Loc.Set(Language.English);
             Debug.Log($"[AutoPilot] film frames={m_Recorder.Frames}");
+        }
+
+        /// <summary>Notes where a segment starts (frame number and on-screen caption) for make-media.sh.</summary>
+        void Mark(string name, string caption)
+        {
+            if (m_Recorder == null) return;
+            File.AppendAllText(Path.Combine(m_Spec.CaptureDir, "marks.tsv"), $"{m_Recorder.Frames}\t{name}\t{caption}\n");
+        }
+
+        /// <summary>Looks at a panel button for a moment (so it lights up), then pinches it.</summary>
+        IEnumerator Press(UIButton3D button, float hover, string stillBeforeClick = null)
+        {
+            m_App.Input.Scripted = m_Pointer;
+            m_Pointer.Active = true;
+            m_Pointer.Select = false;
+            for (float t = 0f; t < hover; t += Time.deltaTime)
+            {
+                AimAt(button.transform.position);
+                yield return null;
+            }
+            if (stillBeforeClick != null) Still(stillBeforeClick);
+            m_Pointer.Select = true;
+            yield return null;
+            yield return null;
+            m_Pointer.Select = false;
+            yield return null;
+        }
+
+        void ReleasePointer()
+        {
+            m_Pointer.Select = false;
+            m_Pointer.Active = false;
+            m_App.Input.Scripted = null;
+        }
+
+        /// <summary>The panel and the pumpkin together, from the viewer's side.</summary>
+        Pose PanelAndPumpkin(float dist, float towardsPanel = 0.45f)
+        {
+            var p = m_App.Panel.transform;
+            var mid = Vector3.Lerp(m_App.Bench.PumpkinCenter, p.position, towardsPanel);
+            var back = -p.forward + m_Front;
+            back.y = 0f;
+            var pos = mid + back.normalized * dist + Vector3.up * 0.06f;
+            return new Pose(pos, Quaternion.LookRotation(mid - pos, Vector3.up));
+        }
+
+        /// <summary>Like MoveTo, easing the film camera's field of view along the way.</summary>
+        void Glide(Pose to, float fov, float seconds)
+        {
+            var head = m_App.Head.transform;
+            var from = new Pose(head.position, head.rotation);
+            float fov0 = m_Recorder != null ? m_Recorder.FieldOfView : fov;
+            CamPath(t =>
+            {
+                float e = MathUtil.EaseInOutCubic(t);
+                if (m_Recorder != null) m_Recorder.FieldOfView = Mathf.Lerp(fov0, fov, e);
+                return new Pose(Vector3.Lerp(from.position, to.position, e), Quaternion.Slerp(from.rotation, to.rotation, e));
+            }, seconds);
+        }
+
+        /// <summary>Copies the newest export of a kind from the Editor's Exports folder into the capture.</summary>
+        void CopyLatestExport(string ext)
+        {
+            var dir = Path.Combine(Application.dataPath, "..", "Exports");
+            if (!Directory.Exists(dir)) return;
+            string latest = null;
+            var when = DateTime.MinValue;
+            foreach (var f in Directory.GetFiles(dir, "*" + ext))
+            {
+                var t = File.GetLastWriteTimeUtc(f);
+                if (t > when) { when = t; latest = f; }
+            }
+            if (latest == null) return;
+            var outDir = Path.Combine(m_Spec.CaptureDir, "exports");
+            Directory.CreateDirectory(outDir);
+            File.Copy(latest, Path.Combine(outDir, "share" + ext), true);
         }
 
         void Still(string name) =>
@@ -1387,7 +1565,8 @@ namespace PumpkinCarving
         }
 
         /// <summary>Saves what <paramref name="cam"/> sees into the launch's capture folder (used before the autopilot starts).</summary>
-        public static void Capture(Camera cam, string name)
+        /// <param name="subject">For the film, what to centre the still on (the camera turns to it for the shot).</param>
+        public static void Capture(Camera cam, string name, Transform subject = null)
         {
             var spec = FromLaunchArgs();
             if (spec?.CaptureDir == null || cam == null) return;
@@ -1397,15 +1576,20 @@ namespace PumpkinCarving
                 CaptureMono(cam, Path.Combine(spec.CaptureDir, name + ".png"), 60f);
                 return;
             }
-            const int w = 1600, h = 1200;
+            // For the film, a 16:9 still that matches its frames.
+            bool film = spec.Scenario == "film";
+            int w = film ? 2560 : 1600, h = film ? 1440 : 1200;
             var rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
             var prev = cam.targetTexture;
             float fov = cam.fieldOfView;
-            cam.fieldOfView = 60f;
+            var rot = cam.transform.rotation;
+            if (film && subject != null) cam.transform.rotation = Quaternion.LookRotation(subject.position - cam.transform.position, Vector3.up);
+            cam.fieldOfView = film ? 34f : 60f;
             cam.targetTexture = rt;
             cam.Render();
             cam.targetTexture = prev;
             cam.fieldOfView = fov;
+            cam.transform.rotation = rot;
             var active = RenderTexture.active;
             RenderTexture.active = rt;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
@@ -1413,7 +1597,9 @@ namespace PumpkinCarving
             tex.Apply();
             RenderTexture.active = active;
             RenderTexture.ReleaseTemporary(rt);
-            File.WriteAllBytes(Path.Combine(spec.CaptureDir, name + ".png"), tex.EncodeToPNG());
+            var path = film ? Path.Combine(spec.CaptureDir, "stills", "00_" + name + ".png") : Path.Combine(spec.CaptureDir, name + ".png");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, tex.EncodeToPNG());
             Destroy(tex);
         }
 

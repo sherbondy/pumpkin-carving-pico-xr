@@ -141,7 +141,7 @@ namespace PumpkinCarving
             if (pilot != null && (pilot.CaptureDir != null || !Application.isEditor))
             {
                 yield return new WaitForSeconds(2f);
-                AutoPilot.Capture(m_Head, "permission_card");
+                AutoPilot.Capture(m_Head, "permission_card", m_Content);
                 Debug.Log("[PermissionGate] Autopilot: continuing");
                 m_Confirmed = true;
             }
