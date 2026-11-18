@@ -34,7 +34,7 @@ namespace PumpkinCarving
         public void Rebuild()
         {
             if (m_Model != null) Destroy(m_Model);
-            m_Model = CarveTools.BuildModel(m_Ctrl.Tool, m_Ctrl.Stamp, transform);
+            m_Model = CarveTools.BuildModel(m_Ctrl.Tool, m_Ctrl.Stamp, transform, m_Ctrl.SizeScale);
             m_Model.SetActive(false);
         }
 
@@ -103,7 +103,7 @@ namespace PumpkinCarving
                 Pointer tipPointer = null;
                 bool directStroke = m_Ctrl.TryGetDirectStroke(out var direct);
                 if (directStroke) tipPointer = direct;
-                else if (!(haveCursor && cursorCarving))
+                else if (m_Ctrl.FingertipTools && !(haveCursor && cursorCarving))
                 {
                     tipPointer = ClosestTip(hub, target, out float surfaceDist);
                     bool touching = tipPointer != null && surfaceDist < k_TouchRange;
@@ -113,9 +113,18 @@ namespace PumpkinCarving
                 if (tipPointer != null)
                 {
                     show = true;
-                    m_Ctrl.TryGetTip(tipPointer, out pos);
-                    rot = Quaternion.LookRotation(tipPointer.TipForward, tipPointer.TipUp);
                     carving = directStroke;
+                    if (m_Ctrl.TryGetStuckKnife(tipPointer, out var stuck))
+                    {
+                        // The knife stays in its slot; the hand saws it along.
+                        pos = stuck.position;
+                        rot = stuck.rotation;
+                    }
+                    else
+                    {
+                        m_Ctrl.TryGetTip(tipPointer, out pos);
+                        rot = Quaternion.LookRotation(tipPointer.TipForward, tipPointer.TipUp);
+                    }
                 }
                 else if (haveCursor)
                 {
@@ -141,7 +150,7 @@ namespace PumpkinCarving
             m_SmoothPos = Vector3.Lerp(m_SmoothPos, pos, k);
             m_SmoothRot = Quaternion.Slerp(m_SmoothRot, rot, k);
             // Sawing motion while the knife carves; a little press for single-shot tools.
-            float saw = carving && m_Ctrl.Tool == CarveTool.Knife ? Mathf.Sin(Time.time * 22f) * 0.004f : 0f;
+            float saw = 0f;
             m_Model.transform.SetPositionAndRotation(m_SmoothPos + m_SmoothRot * Vector3.forward * (saw + m_Punch * 0.01f), m_SmoothRot);
 
             float r = CarveTools.Get(m_Ctrl.Tool).Radius * m_Ctrl.SizeScale;

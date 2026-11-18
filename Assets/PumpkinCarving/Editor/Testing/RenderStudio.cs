@@ -135,25 +135,23 @@ namespace PumpkinCarving.EditorTools
                 }
                 pk.Canvas.Polyline(lid, BrushStroke.Cut(0.0018f));
                 pk.Canvas.Flush();
-                byte[] data = null;
-                pk.Canvas.RequestCutReadback(b => data = b);
+                float[] cells = null;
+                pk.Canvas.Volume.RequestSolidCells(b => cells = b);
                 UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
-                var islands = IslandDetector.Find(data, CarveCanvas.ReadbackWidth, CarveCanvas.ReadbackHeight);
-                Debug.Log($"[ChunkTest] islands={islands.Count}");
+                var found = IslandDetector.FindInVolume(cells, CarveVolume.DW, CarveVolume.DH, CarveVolume.DD);
+                Debug.Log($"[ChunkTest] components={found.Components} pieces={found.Pieces.Count}");
                 int k = 0;
-                foreach (var isl in islands)
+                foreach (var isl in found.Pieces)
                 {
                     Debug.Log($"[ChunkTest] island count={isl.Count} top={isl.TouchesTop} bbox=({isl.MinX},{isl.MinY})-({isl.MaxX},{isl.MaxY}) seam={isl.CrossesSeam}");
-                    if (isl.Count <= 0) continue;
-                    var cd = ChunkBuilder.Build(pk.Shape, isl, CarveCanvas.ReadbackWidth, CarveCanvas.ReadbackHeight);
+                    var cd = ChunkBuilder.Build(pk.Shape, isl, CarveVolume.DW, CarveVolume.DH);
                     Debug.Log($"[ChunkTest]   chunk verts={cd.Positions.Count} skinTris={cd.Skin.Count / 3} fleshTris={cd.Flesh.Count / 3} lid={cd.IsLid}");
                     var c = PumpkinChunk.Spawn(pk, cd, false);
                     c.Persistent = true;
-                    c.transform.position += pk.transform.TransformDirection(cd.OutwardNormal) * 0.06f + Vector3.right * (k - 2) * 0.0f;
+                    c.transform.position += pk.transform.TransformDirection(cd.OutwardNormal) * 0.06f;
                     k++;
                 }
-                var tex = IslandDetector.ToTexture(islands, CarveCanvas.ReadbackWidth, CarveCanvas.ReadbackHeight);
-                pk.Canvas.StampTexture(tex, BrushStroke.Cut(0f));
+                pk.Canvas.Volume.ClearIslands(found.Labels);
                 pk.Canvas.Flush();
                 var c0 = pk.transform.position;
                 void Shot(string n, Vector3 pos)

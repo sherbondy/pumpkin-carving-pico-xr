@@ -13,7 +13,7 @@ namespace PumpkinCarving
     ///   Editor:  -autopilot tour -autopilotCapture &lt;dir&gt; -autopilotQuit
     ///   Android: adb shell am start -n &lt;pkg&gt;/com.unity3d.player.UnityPlayerActivity -e autopilot tour
     /// </summary>
-    public sealed class AutoPilot : MonoBehaviour
+    public sealed partial class AutoPilot : MonoBehaviour
     {
         public sealed class Spec
         {
@@ -100,6 +100,10 @@ namespace PumpkinCarving
                 case "share": yield return ShareCheck(); break;
                 case "exportperf": yield return ExportPerf(); break;
                 case "touch": yield return TouchCheck(); break;
+                case "tools": yield return ToolsCheck(); break;
+                case "library": yield return LibraryCheck(); break;
+                case "photo": yield return PhotoCheck(); break;
+                case "hands": yield return HandsCheck(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -961,6 +965,10 @@ namespace PumpkinCarving
             }
             m_Recorder = gameObject.AddComponent<FrameRecorder>();
             var bench = m_App.Bench;
+            // A clean library (the Editor's), spooks and spiders on.
+            foreach (var e in new List<LibraryEntry>(m_App.Library.Entries)) m_App.Library.Delete(e);
+            m_App.Environment.SetDecorations(true);
+            m_App.Environment.SetSpiders(true);
             bench.SpinTo(0f);
             m_App.Panel.ShowTab(CarvingPanel.Tab.Carve);
             Pose(Wide());
@@ -973,61 +981,21 @@ namespace PumpkinCarving
             MoveTo(Overview(), 4f);
             yield return Wait(4.3f);
 
-            // 2. Freehand carving with each tool while the camera drifts around the front.
-            Pose(Front(0.62f, 0.2f, -18f));
-            var pk = bench.Pumpkin;
-            var center = m_App.FrontUV();
-            Mark("knife", "Carve it yourself: knife, gouge, etcher, drill and stamps");
-            Orbit(0.62f, 0.5f, 0.2f, 0.14f, -18f, 10f, 10.5f);
-            m_App.Carving.SelectTool(CarveTool.Knife);
-            var circle = new List<Vector2>();
-            for (int i = 0; i <= 48; i++)
-            {
-                float a = i / 48f * MathUtil.TwoPi;
-                circle.Add(pk.Shape.DesignToUV(new Vector2(-0.055f + Mathf.Cos(a) * 0.024f, 0.03f + Mathf.Sin(a) * 0.024f), center));
-            }
-            yield return Stroke(circle, 2.0f);
-            yield return Wait(0.9f);
-            Still("02_knife_pop");
+            // 2. The 1.1 hand tools: marker regions, the sawing knife, a region-bound gouge, an
+            //    angled drill, and the tray the tools snap back into.
+            yield return FilmTools();
             yield return Wait(0.4f);
-            m_App.Carving.SelectTool(CarveTool.Gouge);
-            var zig = new List<Vector2>();
-            for (int i = 0; i <= 40; i++)
-            {
-                float t = i / 40f;
-                zig.Add(pk.Shape.DesignToUV(new Vector2(0.02f + t * 0.06f, 0.045f + Mathf.Sin(t * 12f) * 0.012f), center));
-            }
-            yield return Stroke(zig, 1.4f);
-            m_App.Carving.SelectTool(CarveTool.Etcher);
-            var spiral = new List<Vector2>();
-            for (int i = 0; i <= 80; i++)
-            {
-                float t = i / 80f;
-                float a = t * 4f * Mathf.PI;
-                spiral.Add(pk.Shape.DesignToUV(new Vector2(0.05f + Mathf.Cos(a) * 0.028f * t, -0.03f + Mathf.Sin(a) * 0.028f * t), center));
-            }
-            yield return Stroke(spiral, 1.6f);
-            m_App.Carving.SelectTool(CarveTool.Drill);
-            for (int i = 0; i < 3; i++)
-                yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.07f + i * 0.022f, -0.045f), center));
-            m_App.Carving.SelectTool(CarveTool.Stamp);
-            m_App.Carving.SelectStamp(StampShape.Star);
-            yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.01f, -0.035f), center));
-            m_App.Carving.SelectStamp(StampShape.Bat);
-            yield return Tap(pk.Shape.DesignToUV(new Vector2(-0.005f, 0.075f), center));
-            m_App.Carving.SelectTool(CarveTool.Knife);
-            // Put the tool down so it doesn't hover in the pumpkin for the rest of the film.
-            m_Pointer.Select = false;
-            m_Pointer.Active = false;
-            m_App.Input.Scripted = null;
-            yield return Wait(0.6f);
             // Give the turntable a flick to show the work off.
             Mark("spin", "");
             MoveTo(Front(0.78f, 0.28f, 0f), 1.4f);
             bench.Nudge(240f);
             yield return Wait(2.6f);
 
-            // 3. Stencils: a fresh pumpkin, pick a classic pattern on the panel.
+            // 3. Seven kinds of pumpkin, then a photo design carved into one.
+            yield return FilmKinds();
+            yield return FilmPhoto();
+
+            // 4. Stencils: a fresh pumpkin, pick a classic pattern on the panel.
             MoveTo(Overview(), 1.2f);
             yield return Wait(0.6f);
             m_App.NewPumpkin();
@@ -1054,7 +1022,10 @@ namespace PumpkinCarving
             while (m_App.Auto.Running && guard < 15f) { guard += Time.deltaTime; yield return null; }
             yield return Wait(1.2f);
 
-            // 5. Light it up: lid, candle, nightfall.
+            // 5. The Library: save it, and show saved pumpkins beside the station.
+            yield return FilmLibrary();
+
+            // 6. Light it up: lid, candle, nightfall.
             Mark("lightup", "Light it up: a lid, a candle, and the room turns to night");
             m_App.Panel.ShowTab(CarvingPanel.Tab.Light);
             MoveTo(Front(0.95f, 0.34f, 18f), 1.2f);
@@ -1070,7 +1041,7 @@ namespace PumpkinCarving
             //    look at it.
             MoveTo(PanelAndPumpkin(0.62f), 1.3f);
             yield return Wait(1.5f);
-            Mark("flames", "NEW  ·  Each flame colour glows as you look at it");
+            Mark("flames", "Five flame colours, each glowing as you look at it");
             var flames = m_App.Panel.FlameButtons;
             foreach (var i in new[] { 1, 3, 4, 2 })
             {
@@ -1089,7 +1060,7 @@ namespace PumpkinCarving
             m_App.Panel.ShowTab(CarvingPanel.Tab.Share);
             MoveTo(PanelAndPumpkin(0.5f, 0.62f), 1.4f);
             yield return Wait(1.6f);
-            Mark("share", "NEW  ·  Share: a photo, a 360° GIF or a 3D model");
+            Mark("share", "Share a photo, a smooth 360° GIF or a 3D model");
             var share = m_App.Share;
             yield return Press(m_App.Panel.PhotoButton, 0.6f);
             guard = 0f;
@@ -1119,7 +1090,7 @@ namespace PumpkinCarving
             Still("13_share_model");
             yield return Wait(1.6f);
 
-            // 8. The relit room: projected face, floating candles, ghosts and bats.
+            // 9. The relit room: projected face, floating candles, ghosts and bats.
             Mark("night", "");
             MoveTo(Wide(), 2.6f);
             yield return Wait(3.2f);
@@ -1137,11 +1108,12 @@ namespace PumpkinCarving
             yield return Wait(2.8f);
 
             m_App.Panel.gameObject.SetActive(false); // it would chase the orbiting camera
-            Mark("hollow", "Spooky Hollow, now a steady 90 FPS on the headset");
+            Mark("hollow", "Spooky Hollow");
             Orbit(1.0f, 0.85f, 0.34f, 0.26f, 0f, 150f, 8f);
             yield return Wait(4.2f);
             Still("10_hollow");
             yield return Wait(4.0f);
+            yield return FilmHollowNew();
 
             // 10. The haunted manor on the hill: a light sputters on in a window, and a figure
             //     slides into view. Then the owl on its branch.
@@ -1150,7 +1122,7 @@ namespace PumpkinCarving
             {
                 var eye = bench.PumpkinCenter + m_Front * 0.6f + Vector3.up * 0.45f;
                 var house = hollow.HouseCenter + Vector3.up * 4f;
-                Mark("manor", "NEW  ·  A haunted manor on the hill. Watch the window...");
+                Mark("manor", "A haunted manor on the hill. Watch the window...");
                 m_Recorder.FieldOfView = 18f;
                 Pose(new Pose(eye, Quaternion.LookRotation(house - eye)));
                 Glide(new Pose(eye, Quaternion.LookRotation(house + Vector3.up * 0.5f - eye)), 15f, 2.2f);
@@ -1169,7 +1141,7 @@ namespace PumpkinCarving
                 // The owl on its branch, talons round the bark.
                 var owl = hollow.OwlPosition;
                 var of = hollow.OwlForward;
-                Mark("owl", "NEW  ·  The owl, perched on its branch");
+                Mark("owl", "The owl, perched on its branch");
                 m_Recorder.FieldOfView = 42f;
                 var o0 = owl + of * 0.9f + Vector3.up * 0.05f;
                 var look = owl - Vector3.up * 0.12f;
@@ -1199,7 +1171,7 @@ namespace PumpkinCarving
             m_App.Environment.SetNight(false, 1.5f);
             MoveTo(PanelView(0.42f), 1.6f);
             yield return Wait(2.0f);
-            Mark("lang", "NEW  ·  English or Simplified Chinese");
+            Mark("lang", "English or Simplified Chinese");
             yield return Press(m_App.Panel.LanguageButton, 0.7f);
             ReleasePointer();
             yield return Wait(1.8f);
@@ -1538,8 +1510,21 @@ namespace PumpkinCarving
                 var data = go.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                 data.renderPostProcessing = false;
                 data.renderShadows = true;
+                // As the export camera: the depth/colour copy passes came out solid magenta on the
+                // emulator's Vulkan for this non-XR camera.
+                data.requiresDepthOption = UnityEngine.Rendering.Universal.CameraOverrideOption.Off;
+                data.requiresColorOption = UnityEngine.Rendering.Universal.CameraOverrideOption.Off;
+                data.antialiasing = UnityEngine.Rendering.Universal.AntialiasingMode.None;
             }
-            s_MonoCam.CopyFrom(head);
+            // Only what the shot needs from the head camera, as the export camera does: a full
+            // CopyFrom (HDR and all) came out solid magenta on the emulator's Vulkan.
+            s_MonoCam.cullingMask = head.cullingMask;
+            s_MonoCam.clearFlags = head.clearFlags;
+            s_MonoCam.backgroundColor = head.backgroundColor;
+            s_MonoCam.nearClipPlane = head.nearClipPlane;
+            s_MonoCam.farClipPlane = head.farClipPlane;
+            s_MonoCam.allowHDR = false;
+            s_MonoCam.allowMSAA = true;
             s_MonoCam.stereoTargetEye = StereoTargetEyeMask.None;
             s_MonoCam.enabled = false;
             s_MonoCam.transform.SetPositionAndRotation(head.transform.position, head.transform.rotation);
@@ -1552,12 +1537,17 @@ namespace PumpkinCarving
             if (UnityEngine.Rendering.RenderPipeline.SupportsRenderRequest(s_MonoCam, request)) UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(s_MonoCam, request);
             else s_MonoCam.Render();
             s_MonoCam.targetTexture = null;
+            // Resolve the MSAA target first (as the exports do): reading it directly gave solid
+            // magenta on the emulator's Vulkan.
+            var flat = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 1);
+            Graphics.Blit(rt, flat);
             var active = RenderTexture.active;
-            RenderTexture.active = rt;
+            RenderTexture.active = flat;
             var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
             tex.Apply();
             RenderTexture.active = active;
+            RenderTexture.ReleaseTemporary(flat);
             RenderTexture.ReleaseTemporary(rt);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllBytes(path, tex.EncodeToPNG());

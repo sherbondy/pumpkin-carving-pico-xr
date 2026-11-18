@@ -64,6 +64,9 @@ namespace PumpkinCarving
             mpb.SetFloat("_Variant", pumpkin.Variant);
             mpb.SetVector("_Shape", pumpkin.Shape.ShaderShape);
             if (pumpkin.SkinBake != null) mpb.SetTexture("_SkinBake", pumpkin.SkinBake);
+            mpb.SetVector("_SkinA", pumpkin.SkinA);
+            mpb.SetVector("_SkinB", pumpkin.SkinB);
+            mpb.SetVector("_SkinParams", pumpkin.SkinParams);
             mr.SetPropertyBlock(mpb);
 
             var chunk = go.AddComponent<PumpkinChunk>();

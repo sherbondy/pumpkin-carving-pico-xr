@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PumpkinCarving
 {
-    public enum CarveTool { Knife, Gouge, Etcher, Drill, Stamp, Regrow }
+    public enum CarveTool { Knife, Gouge, Etcher, Drill, Stamp, Regrow, Marker }
 
     public enum StampShape { Star, Moon, Bat, Heart, Ghost, Spider }
 
@@ -16,21 +16,40 @@ namespace PumpkinCarving
         public bool Cuts;           // cuts through (triggers island check)
         public bool SingleShot;     // acts once per press (drill, stamp)
         public Loop Sound;
+        /// <summary>Length of the working end (blade, scoop, bit...) at size 1: the "head" you grab to place it.</summary>
+        public float HeadLength;
+        /// <summary>Length of the handle you grab to use it.</summary>
+        public float HandleLength;
     }
 
     public static class CarveTools
     {
+        /// <summary>In the order the panel and the tool rack show them.</summary>
         public static readonly ToolSpec[] All =
         {
-            new ToolSpec { Id = CarveTool.Knife, Name = "Knife", Hint = "Cut all the way through. Close a shape and it pops out!", Radius = 0.0017f, Cuts = true, Sound = Loop.Knife },
-            new ToolSpec { Id = CarveTool.Gouge, Name = "Gouge", Hint = "Scoop the flesh thin so light glows through.", Radius = 0.0075f, Sound = Loop.Gouge },
-            new ToolSpec { Id = CarveTool.Etcher, Name = "Etcher", Hint = "Peel the skin for delicate glowing lines.", Radius = 0.0024f, Sound = Loop.Etch },
-            new ToolSpec { Id = CarveTool.Drill, Name = "Drill", Hint = "Pop perfect round holes. Tap to drill.", Radius = 0.0065f, Cuts = true, SingleShot = true, Sound = Loop.Knife },
-            new ToolSpec { Id = CarveTool.Stamp, Name = "Stamps", Hint = "Press a cookie-cutter shape right through.", Radius = 0.02f, Cuts = true, SingleShot = true, Sound = Loop.Knife },
-            new ToolSpec { Id = CarveTool.Regrow, Name = "Regrow", Hint = "A little magic to heal mistakes.", Radius = 0.01f, Sound = Loop.Etch },
+            new ToolSpec { Id = CarveTool.Marker, Name = "Marker", Hint = "", Radius = 0.0013f, Sound = Loop.Etch, HeadLength = 0.012f, HandleLength = 0.11f },
+            new ToolSpec { Id = CarveTool.Knife, Name = "Knife", Hint = "", Radius = 0.0012f, Cuts = true, Sound = Loop.Knife, HeadLength = 0.072f, HandleLength = 0.085f },
+            new ToolSpec { Id = CarveTool.Gouge, Name = "Gouge", Hint = "", Radius = 0.0075f, Cuts = true, Sound = Loop.Gouge, HeadLength = 0.048f, HandleLength = 0.085f },
+            new ToolSpec { Id = CarveTool.Etcher, Name = "Etcher", Hint = "", Radius = 0.0024f, Sound = Loop.Etch, HeadLength = 0.02f, HandleLength = 0.1f },
+            new ToolSpec { Id = CarveTool.Drill, Name = "Drill", Hint = "", Radius = 0.0065f, Cuts = true, SingleShot = true, Sound = Loop.Knife, HeadLength = 0.053f, HandleLength = 0.068f },
+            new ToolSpec { Id = CarveTool.Stamp, Name = "Stamps", Hint = "", Radius = 0.02f, Cuts = true, SingleShot = true, Sound = Loop.Knife, HeadLength = 0.012f, HandleLength = 0.03f },
+            new ToolSpec { Id = CarveTool.Regrow, Name = "Regrow", Hint = "", Radius = 0.01f, Sound = Loop.Etch, HeadLength = 0.012f, HandleLength = 0.15f },
         };
 
-        public static ToolSpec Get(CarveTool t) => All[(int)t];
+        public static ToolSpec Get(CarveTool t)
+        {
+            foreach (var spec in All) if (spec.Id == t) return spec;
+            return All[0];
+        }
+
+        public static int IndexOf(CarveTool t)
+        {
+            for (int i = 0; i < All.Length; i++) if (All[i].Id == t) return i;
+            return 0;
+        }
+
+        /// <summary>The S / M / L sizes.</summary>
+        public static readonly float[] Sizes = { 0.65f, 1f, 1.6f };
 
         public static readonly string[] StampNames = { "Star", "Moon", "Bat", "Heart", "Ghost", "Spider" };
 
@@ -95,10 +114,29 @@ namespace PumpkinCarving
 
         // ---- Tool models (tip at origin, body along -Z) -------------------------------------------
 
-        public static GameObject BuildModel(CarveTool tool, StampShape stamp, Transform parent)
+        /// <param name="size">Working-end scale (S/M/L): the blade, scoop, tip or cutter grows with it and
+        /// the handle moves back to meet it.</param>
+        public static GameObject BuildModel(CarveTool tool, StampShape stamp, Transform parent, float size = 1f)
         {
             var root = new GameObject("Tool_" + tool);
             root.transform.SetParent(parent, false);
+            BuildParts(root, tool, stamp, size);
+            // Scale the working end about the tip; push the handle back by the extra length.
+            var spec = Get(tool);
+            float shift = (size - 1f) * spec.HeadLength;
+            foreach (Transform part in root.transform)
+            {
+                if (IsHead(part.name)) part.localScale = Vector3.one * size;
+                else if (tool != CarveTool.Stamp) part.localPosition += new Vector3(0f, 0f, -shift);
+                else part.localScale = new Vector3(size, size, 1f);
+            }
+            return root;
+        }
+
+        static bool IsHead(string part) => part == "Blade" || part == "Scoop" || part == "Tip" || part == "Bit" || part == "Star" || part == "Nib";
+
+        static void BuildParts(GameObject root, CarveTool tool, StampShape stamp, float size)
+        {
             var metal = Mat(new Color(0.78f, 0.80f, 0.84f), 6, 0.28f, 0.6f);
             var wood = Mat(new Color(0.55f, 0.34f, 0.18f), 1, 0.6f, 0.04f);
             var orange = Mat(new Color(0.95f, 0.38f, 0.05f), 0, 0.4f, 0.05f);
@@ -160,7 +198,7 @@ namespace PumpkinCarving
                 }
                 case CarveTool.Stamp:
                 {
-                    var poly = StampPolygon(stamp, 0.034f);
+                    var poly = StampPolygon(stamp, 0.04f);
                     var ring = new MeshBuilder();
                     for (int i = 0; i < poly.Length; i++)
                     {
@@ -175,6 +213,16 @@ namespace PumpkinCarving
                     var knob = new MeshBuilder();
                     ProcMesh.AddRoundedBox(knob, new Vector3(0, 0, -0.022f), new Vector3(0.02f, 0.02f, 0.02f), 0.008f, Quaternion.identity, Color.white);
                     Part(root, "Knob", knob.ToMesh("Knob"), orange);
+                    break;
+                }
+                case CarveTool.Marker:
+                {
+                    // A fat felt-tip marker: black nib, purple barrel, orange cap end.
+                    var purple = Mat(new Color(0.35f, 0.12f, 0.5f), 0, 0.35f, 0.05f);
+                    Part(root, "Nib", ProcMesh.Tube("Nib", new[] { Vector3.zero, new Vector3(0, 0, -0.012f) }, new[] { 0.0012f, 0.0042f }, 12, Color.white, false), dark);
+                    Part(root, "Collar", ProcMesh.Tube("Collar", new[] { new Vector3(0, 0, -0.012f), new Vector3(0, 0, -0.03f) }, new[] { 0.0062f, 0.0068f }, 14, Color.white), dark);
+                    Part(root, "Barrel", ProcMesh.Tube("Barrel", new[] { new Vector3(0, 0, -0.03f), new Vector3(0, 0, -0.12f) }, new[] { 0.0072f, 0.0072f }, 16, Color.white), purple);
+                    Part(root, "End", ProcMesh.Tube("End", new[] { new Vector3(0, 0, -0.12f), new Vector3(0, 0, -0.13f) }, new[] { 0.0072f, 0.005f }, 16, Color.white), orange);
                     break;
                 }
                 default:
@@ -195,7 +243,6 @@ namespace PumpkinCarving
                     break;
                 }
             }
-            return root;
         }
 
         static Material Mat(Color c, int pattern, float rough, float f0)

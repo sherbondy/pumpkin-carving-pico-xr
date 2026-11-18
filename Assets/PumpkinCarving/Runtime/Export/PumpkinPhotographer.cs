@@ -45,6 +45,8 @@ namespace PumpkinCarving
             m_Cam.farClipPlane = 600f;
             m_Cam.allowHDR = false;
             m_Cam.allowMSAA = true;
+            // Your hands are drawn for the headset (and test cameras), never into an export.
+            m_Cam.cullingMask = ~(1 << HandVisuals.Layer);
             var data = camGo.AddComponent<UniversalAdditionalCameraData>();
             data.renderPostProcessing = false;
             data.antialiasing = AntialiasingMode.None;
@@ -77,8 +79,8 @@ namespace PumpkinCarving
         }
 
         /// <summary>
-        /// A flattering view from a little above, facing the carving (or, before any, the side that
-        /// faces you), turned by <paramref name="azimuthDeg"/> around the stem.
+        /// A flattering view from a little above, of the side that faces you (as the pumpkin stands
+        /// on the turntable now), turned by <paramref name="azimuthDeg"/> around the stem.
         /// </summary>
         public Pose Frame(float azimuthDeg, out float fov)
         {
@@ -90,8 +92,8 @@ namespace PumpkinCarving
             float r = p != null ? p.Shape.Rxz * scale : 0.15f;
             float top = p != null ? p.StemPivot.position.y + p.Shape.Params.stemLength * scale : c.y + 0.2f;
             float bottom = (p != null ? c.y - p.Shape.Ry * scale : c.y - 0.12f) - 0.035f;
+            // The side of the pumpkin you're looking at right now, as you've turned it on the tray.
             var fwd = m_App.Head.transform.position - c;
-            if (p != null && p.TryGetCarveFocus(out var focus)) fwd = p.SurfaceNormal(focus);
             fwd.y = 0f;
             fwd = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : -bench.transform.forward;
             fwd = Quaternion.AngleAxis(azimuthDeg, Vector3.up) * fwd;
@@ -115,6 +117,11 @@ namespace PumpkinCarving
             }
             if (m_App.Panel != null) Add(m_App.Panel.gameObject);
             if (m_App.PlaceHandle != null) Add(m_App.PlaceHandle.gameObject);
+            // The tool rack and floating tools, the tray's turn buttons and displayed pumpkins.
+            if (m_App.Rack != null) Add(m_App.Rack.gameObject);
+            if (m_App.Shelf != null) Add(m_App.Shelf.gameObject);
+            Add(m_App.Bench.transform.Find("Button_TurnLeft")?.gameObject);
+            Add(m_App.Bench.transform.Find("Button_TurnRight")?.gameObject);
             if (m_App.Carving != null) Add(m_App.Carving.transform.Find("ToolVisualizer")?.gameObject);
             if (m_App.Placement != null) Add(m_App.Placement.transform.Find("PlacementReticle")?.gameObject);
             foreach (var card in FindObjectsByType<LoadingCard>(FindObjectsSortMode.None)) Add(card.gameObject);

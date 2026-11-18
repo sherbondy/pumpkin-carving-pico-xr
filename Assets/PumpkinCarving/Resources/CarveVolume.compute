@@ -1,0 +1,289 @@
+// Volumetric carve state of a pumpkin's wall.
+//
+// The wall is voxelised in shell space: (u, v) follow the shell's UV map and w runs through the
+// wall thickness (0 = outer skin, 1 = inner wall). Each voxel stores the encoded signed distance to
+// the remaining flesh (0.5 + d / 2B, d > 0 inside the flesh, clamped to +-B), so cuts keep their
+// real 3D shape: a drill pushed in at an angle leaves an angled tunnel, a slanted knife a slanted
+// slit, and the renderer reconstructs smooth walls from trilinear samples.
+//
+// Tools are evaluated as 3D shapes in the pumpkin's local space (capsules, stamp prisms), or, for
+// stencil work, as shapes on the surface pushed straight through to a depth.
+#pragma kernel KCapsule
+#pragma kernel KUVSegment
+#pragma kernel KUVPolygon
+#pragma kernel KPrism
+#pragma kernel KImage
+#pragma kernel KFill
+#pragma kernel KDown
+#pragma kernel KClearIslands
+#pragma kernel KFromSnapshot
+#pragma multi_compile_local __ VOL_FLOAT
+
+#if VOL_FLOAT
+RWTexture3D<float> _Vol;
+#else
+RWTexture3D<unorm float> _Vol;
+#endif
+
+Texture2D<float4> _ShellPos;    // xyz outer surface (local m), w = |xyz|
+Texture2D<float> _Regions;      // marked-region ids / 255 (point)
+Texture3D<float> _Snap;         // encoded snapshot (undo)
+Texture3D<float> _Labels;       // down-res labels / 255: 0 open, 1 body, 2 cut-free piece
+RWTexture3D<float> _Down;       // down-res solid flags (island detection)
+Texture2D<float> _Image;        // depth map for photo designs (0 keep .. 1 through)
+SamplerState sampler_linear_clamp;
+
+int4 _Dims;         // volume W, H, D
+int4 _BoxMin;       // first voxel (u may be negative; wraps)
+int4 _BoxSize;      // voxels per axis
+int4 _RegDims;      // region map W, H, constraint id (-1 none)
+float4 _Shape;      // x wall thickness T (local m), y band B (m), z max depth (w fraction), w mode (0 carve, 1 restore)
+float4 _A;          // capsule start (local), w radius
+float4 _B;          // capsule end (local)
+float4 _Seg;        // surface segment: a.u, a.v, b.u (unwrapped next to a), b.v
+float4 _SegMetric;  // metric u, metric v (m per unit uv), radius (m), profile (0 flat, 1 bowl)
+float4 _Depth;      // x depth (w fraction) for surface shapes
+float4 _Poly[128];  // two 2D points per entry
+float _PolyCount;
+float4 _DesignCenter;   // center u, v, cos, sin
+float4 _DesignParams;   // Rxz, meridian radius, scale, unused
+float4 _PrismO;     // stamp origin (local), w kerf radius
+float4 _PrismR;     // stamp right axis
+float4 _PrismU;     // stamp up axis
+float4 _PrismN;     // stamp axis into the flesh, w cut length
+float4 _ImageParams;    // design width, height (m), band from, band to (image v)
+
+static const float PI_ = 3.14159265;
+static const float TWO_PI_ = 6.28318531;
+
+float WrapDelta(float d) { return d - round(d); }
+float Enc(float d) { return saturate(0.5 + d / (2.0 * _Shape.y)); }
+float WFrac(int k) { return (k + 0.5) / _Dims.z; }
+
+bool Voxel(uint3 id, out int3 v)
+{
+    v = 0;
+    if (id.x >= (uint)_BoxSize.x || id.y >= (uint)_BoxSize.y || id.z >= (uint)_BoxSize.z) return false;
+    int i = _BoxMin.x + (int)id.x;
+    i = ((i % _Dims.x) + _Dims.x) % _Dims.x;
+    int j = _BoxMin.y + (int)id.y;
+    int k = _BoxMin.z + (int)id.z;
+    if (j < 0 || j >= _Dims.y || k < 0 || k >= _Dims.z) return false;
+    v = int3(i, j, k);
+    return true;
+}
+
+float2 VoxelUV(int3 v) { return (v.xy + 0.5) / _Dims.xy; }
+
+float3 LocalPos(int3 v)
+{
+    float4 sp = _ShellPos.Load(int3(v.xy, 0));
+    float w = WFrac(v.z);
+    return sp.xyz * (1.0 - w * _Shape.x / max(sp.w, 1e-5));
+}
+
+bool RegionOK(int3 v)
+{
+    if (_RegDims.z < 0) return true;
+    int2 p = int2(VoxelUV(v) * _RegDims.xy);
+    int id = (int)round(_Regions.Load(int3(p, 0)) * 255.0);
+    return id == _RegDims.z;
+}
+
+// dOut: distance outside the tool (positive outside). Carving keeps the flesh outside the tool;
+// restoring adds the inside of the tool back.
+void Apply(int3 v, float dOut)
+{
+    float cur = _Vol[v];
+    float e = _Shape.w > 0.5 ? max(cur, Enc(-dOut)) : min(cur, Enc(dOut));
+    if (e != cur) _Vol[v] = e;
+}
+
+float LimitDepth(int3 v, float d)
+{
+    if (_Shape.z < 1.0) d = max(d, (WFrac(v.z) - _Shape.z) * _Shape.x);
+    return d;
+}
+
+float2 PolyPoint(int k)
+{
+    float4 e = _Poly[k >> 1];
+    return (k & 1) ? e.zw : e.xy;
+}
+
+// Signed distance to the polygon in _Poly (positive inside).
+float PolySD(float2 q)
+{
+    int n = (int)_PolyCount;
+    float minD2 = 1e9;
+    int wind = 0;
+    [loop] for (int k = 0; k < n; k++)
+    {
+        float2 pa = PolyPoint(k);
+        float2 pb = PolyPoint(k + 1 == n ? 0 : k + 1);
+        float2 e = pb - pa;
+        float2 w = q - pa;
+        float t = saturate(dot(w, e) / max(dot(e, e), 1e-12));
+        float2 dv = w - e * t;
+        minD2 = min(minD2, dot(dv, dv));
+        bool up = pa.y <= q.y;
+        bool down = pb.y > q.y;
+        float cr = e.x * w.y - e.y * w.x;
+        if (up && down && cr > 0.0) wind++;
+        if (!up && !down && cr < 0.0) wind--;
+    }
+    return sqrt(minD2) * (wind != 0 ? 1.0 : -1.0);
+}
+
+// Design space (m on the surface, +y towards the stem) of a shell uv, around _DesignCenter.
+float2 UVToDesign(float2 uv)
+{
+    float rxz = _DesignParams.x, rm = _DesignParams.y;
+    float theta = uv.y * PI_;
+    float thetaC = _DesignCenter.y * PI_;
+    float st = max(sin(theta), 0.05);
+    float du = WrapDelta(uv.x - _DesignCenter.x);
+    return float2(du * TWO_PI_ * rxz * st, (thetaC - theta) * rm);
+}
+
+[numthreads(8, 8, 4)]
+void KCapsule(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v) || !RegionOK(v)) return;
+    float3 p = LocalPos(v);
+    float3 a = _A.xyz, ab = _B.xyz - _A.xyz;
+    float t = saturate(dot(p - a, ab) / max(dot(ab, ab), 1e-12));
+    float d = length(p - a - ab * t) - _A.w;
+    Apply(v, LimitDepth(v, d));
+}
+
+[numthreads(8, 8, 4)]
+void KUVSegment(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v) || !RegionOK(v)) return;
+    float2 uv = VoxelUV(v);
+    float2 m = _SegMetric.xy;
+    float2 p = float2(WrapDelta(uv.x - _Seg.x) * m.x, (uv.y - _Seg.y) * m.y);
+    float2 ab = float2((_Seg.z - _Seg.x) * m.x, (_Seg.w - _Seg.y) * m.y);
+    float t = saturate(dot(p, ab) / max(dot(ab, ab), 1e-12));
+    float dist = length(p - ab * t);
+    float r = _SegMetric.z;
+    float depth = _Depth.x;
+    if (_SegMetric.w > 0.5) depth *= sqrt(saturate(1.0 - (dist / r) * (dist / r)));
+    float d = max(dist - r, (WFrac(v.z) - depth) * _Shape.x);
+    Apply(v, d);
+}
+
+[numthreads(8, 8, 4)]
+void KUVPolygon(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    float2 m = UVToDesign(VoxelUV(v));
+    float c = _DesignCenter.z, s = _DesignCenter.w;
+    float scale = _DesignParams.z;
+    float2 q = float2(c * m.x + s * m.y, -s * m.x + c * m.y) / scale;
+    float sd = PolySD(q) * scale;
+    // Restoring brings back the flesh inside the shape at every depth.
+    float d = _Shape.w > 0.5 ? -sd : max(-sd, (WFrac(v.z) - _Depth.x) * _Shape.x);
+    Apply(v, d);
+}
+
+[numthreads(8, 8, 4)]
+void KPrism(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    float3 p = LocalPos(v) - _PrismO.xyz;
+    float2 q = float2(dot(p, _PrismR.xyz), dot(p, _PrismU.xyz));
+    float z = dot(p, _PrismN.xyz);
+    float d = abs(PolySD(q)) - _PrismO.w;
+    d = max(d, max(-z - 0.006, z - _PrismN.w));
+    Apply(v, d);
+}
+
+[numthreads(8, 8, 4)]
+void KImage(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    float2 m = UVToDesign(VoxelUV(v));
+    float c = _DesignCenter.z, s = _DesignCenter.w;
+    float2 q = float2(c * m.x + s * m.y, -s * m.x + c * m.y) / _DesignParams.z;
+    float2 iuv = q / _ImageParams.xy + 0.5;
+    if (any(iuv < 0.0) || any(iuv > 1.0)) return;
+    // Optionally only a band of rows (animated carving, top down).
+    if (iuv.y < _ImageParams.z || iuv.y > _ImageParams.w) return;
+    float depth = _Image.SampleLevel(sampler_linear_clamp, iuv, 0);
+    if (depth < 0.02) return;
+    Apply(v, (WFrac(v.z) - depth) * _Shape.x);
+}
+
+[numthreads(8, 8, 4)]
+void KFill(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    _Vol[v] = 1.0;
+}
+
+// Down-res solid flags: a cell counts as flesh only if all 8 of its voxels are, so a thin cut
+// never closes up at the coarser resolution.
+[numthreads(8, 8, 4)]
+void KDown(uint3 id : SV_DispatchThreadID)
+{
+    int3 dd = _Dims.xyz / 2;
+    if (any((int3)id >= dd)) return;
+    int3 b = (int3)id * 2;
+    float solid = 1.0;
+    [unroll] for (int z = 0; z < 2; z++)
+    [unroll] for (int y = 0; y < 2; y++)
+    [unroll] for (int x = 0; x < 2; x++)
+        solid = min(solid, _Vol[b + int3(x, y, z)] > 0.5 ? 1.0 : 0.0);
+    _Down[id] = solid;
+}
+
+int LabelAt(int3 c, int3 dd)
+{
+    c.x = ((c.x % dd.x) + dd.x) % dd.x;
+    if (c.y < 0 || c.y >= dd.y || c.z < 0 || c.z >= dd.z) return 0;
+    return (int)round(_Labels.Load(int4(c, 0)) * 255.0);
+}
+
+// Removes the voxels of pieces that have been cut free (they become chunks). Voxels on the edge of
+// a cut belong to whichever side owns the cells around them.
+[numthreads(8, 8, 4)]
+void KClearIslands(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    if (_Vol[v] <= 0.0) return;
+    int3 dd = _Dims.xyz / 2;
+    int3 c = min(v / 2, dd - 1);
+    int l = LabelAt(c, dd);
+    bool clear = l == 2;
+    if (l == 0)
+    {
+        bool island = false, body = false;
+        [loop] for (int z = -1; z <= 1; z++)
+        [loop] for (int y = -1; y <= 1; y++)
+        [loop] for (int x = -1; x <= 1; x++)
+        {
+            int n = LabelAt(c + int3(x, y, z), dd);
+            island = island || n == 2;
+            body = body || n == 1;
+        }
+        clear = island && !body;
+    }
+    if (clear) _Vol[v] = 0.0;
+}
+
+[numthreads(8, 8, 4)]
+void KFromSnapshot(uint3 id : SV_DispatchThreadID)
+{
+    int3 v;
+    if (!Voxel(id, v)) return;
+    _Vol[v] = _Snap.Load(int4(v, 0));
+}

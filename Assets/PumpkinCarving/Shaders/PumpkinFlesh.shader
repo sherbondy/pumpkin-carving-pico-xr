@@ -10,6 +10,7 @@ Shader "PumpkinCarving/PumpkinFlesh"
         _CandleColor ("Candle Color", Color) = (1, 0.55, 0.2, 1)
         _InteriorOcclusion ("Interior Ambient Occlusion", Range(0, 1)) = 0.22
         [Toggle(_CHUNK)] _Chunk ("Is Chunk", Float) = 0
+        [Toggle(_VOLUME)] _Volume ("Volumetric carving", Float) = 0
     }
 
     SubShader
@@ -26,7 +27,7 @@ Shader "PumpkinCarving/PumpkinFlesh"
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _CHUNK
+            #pragma multi_compile_local _ _CHUNK _VOLUME
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -35,6 +36,8 @@ Shader "PumpkinCarving/PumpkinFlesh"
 
             TEXTURE2D(_CarveMask);
             SAMPLER(sampler_CarveMask);
+            TEXTURE3D(_CarveVol);
+            SAMPLER(sampler_CarveVol);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Shape;
@@ -99,8 +102,13 @@ Shader "PumpkinCarving/PumpkinFlesh"
                 albedo = lerp(albedo, rindCol, 1.0 - smoothstep(0.03, 0.08, depth));
                 float occl = 1.0;
             #else
+            #ifdef _VOLUME
+                // The inner wall is gone wherever the innermost layer of the wall has been cut away.
+                clip(SAMPLE_TEXTURE3D_LOD(_CarveVol, sampler_CarveVol, float3(i.uv, 0.975), 0).r - 0.5);
+            #else
                 float4 m = SAMPLE_TEXTURE2D_LOD(_CarveMask, sampler_CarveMask, i.uv, 0);
                 clip(0.5 - smoothstep(0.3, 0.7, m.r));
+            #endif
                 // Scraped inner wall: pale, fibrous, with a few clinging strands.
                 float fib = PC_Fbm3(i.positionOS * 60.0);
                 float strands = smoothstep(0.55, 0.85, PC_Fbm2(float2(i.uv.x * 90.0 + i.uv.y * 10.0, i.uv.y * 30.0)));

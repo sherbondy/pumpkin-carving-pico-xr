@@ -149,10 +149,14 @@ namespace PumpkinCarving
         HandJointLocations m_Locations = new HandJointLocations();
         HandAimState m_Aim = new HandAimState();
         readonly bool[] m_SystemPinch = new bool[2];
+        readonly bool[] m_GrabPinch = new bool[2];
+        readonly float[] m_RayLostAt = { -1f, -1f };
+        /// <summary>The runtime reports its own pinch classification (AimRayTouched) on this headset.</summary>
+        bool m_SawSystemTouch;
 
-        // Press/release thresholds for the runtime's pinch value, as the PICO Interaction Pack's
-        // release-threshold button reader uses them (with a little extra hysteresis against jitter).
-        const float k_PinchPress = 0.75f, k_PinchRelease = 0.35f;
+        // Emulator / fallback thresholds for the hand-interaction pinch value (the runtime's own
+        // press threshold is 0.8; release just below it so a click lands as the fingers part).
+        const float k_PinchPress = 0.8f, k_PinchRelease = 0.65f;
 
         void UpdateHand(HandType type, HandState h)
         {
@@ -203,20 +207,47 @@ namespace PumpkinCarving
                     h.AimRay = new Ray(head, h.AimRay.direction);
             }
 
-            // Pinch. The runtime's hand-interaction pinch value is the authoritative signal (it is
-            // what the PICO Interaction Pack and XRI read); real fingertips also count by distance.
-            // The emulator's stand-in hand holds thumb and index together permanently, so only its
-            // pinch value counts.
+            // Pinch, as the headset itself classifies it. Real hands use the runtime's aim state:
+            // AimRayTouched is the pinch PICO OS's own UI clicks with, and a pinch can only start
+            // while the runtime shows the hand's ray (AimRayValid: hand raised and facing forward),
+            // so curled or turned hands, tracking glitches and fingers that are merely close never
+            // click. Release follows the runtime's flag directly, so a click lands the moment the
+            // fingers part, like the system UI. Fingertip distance is no longer used at all.
+            // The emulator's stand-in hand (static pose, no aim flags) pinches by its pinch value.
             int idx = type == HandType.HandLeft ? 0 : 1;
-            float system = ReadSystemPinch(type);
-            m_SystemPinch[idx] = m_SystemPinch[idx] ? system > k_PinchRelease : system > k_PinchPress;
+            float system = ReadSystemPinch(type, out bool pinchReady);
+            bool rayValid = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayValid) != 0;
             bool rayTouched = aimOk && (m_Aim.aimStatus & HandAimStatus.AimRayTouched) != 0;
-            float pinchDist = (h.IndexTip - h.ThumbTip).magnitude;
-            bool distPinch = !h.Synthetic && (h.Pinching ? pinchDist < 0.032f : pinchDist < 0.018f);
-            h.Pinching = m_SystemPinch[idx] || rayTouched || distPinch;
-            h.PinchStrength = h.Synthetic
-                ? system
-                : Mathf.Max(system, aimOk ? m_Aim.touchStrengthRay : 0f, Mathf.InverseLerp(0.06f, 0.015f, pinchDist));
+            if (rayTouched) m_SawSystemTouch = true;
+            float now = Time.unscaledTime;
+            if (rayValid) m_RayLostAt[idx] = -1f;
+            else if (m_RayLostAt[idx] < 0f) m_RayLostAt[idx] = now;
+            bool rayLost = !rayValid && m_RayLostAt[idx] >= 0f && now - m_RayLostAt[idx] > 0.15f;
+            if (h.Synthetic)
+            {
+                m_SystemPinch[idx] = m_SystemPinch[idx] ? system > k_PinchRelease : system > k_PinchPress;
+                h.Pinching = m_SystemPinch[idx];
+            }
+            else if (m_SawSystemTouch || rayTouched)
+            {
+                // Start only with a valid ray; keep it while the runtime says touched (a brief ray
+                // dropout mid-drag is tolerated, a lasting one ends it).
+                h.Pinching = h.Pinching ? rayTouched && !rayLost : rayTouched && rayValid;
+            }
+            else
+            {
+                // Until the runtime has reported a touch, fall back to the hand-interaction profile's
+                // pinch (ready-gated), with the runtime's own press threshold.
+                bool readyNow = pinchReady || system > 0.95f;
+                m_SystemPinch[idx] = m_SystemPinch[idx] ? system > k_PinchRelease && !rayLost : readyNow && rayValid && system > k_PinchPress;
+                h.Pinching = m_SystemPinch[idx];
+            }
+            // Near-field grab (picking a tool up): the runtime's pinch value regardless of the ray
+            // (a hand reaching for a handle is rarely in its pointing pose).
+            m_GrabPinch[idx] = m_GrabPinch[idx] ? system > k_PinchRelease : (pinchReady || h.Synthetic || system > 0.95f) && system > k_PinchPress;
+            h.GrabPinching = m_GrabPinch[idx] || (h.Pinching && !h.Synthetic);
+            h.RayValid = rayValid || h.Synthetic;
+            h.PinchStrength = h.Synthetic ? system : Mathf.Max(system, aimOk ? m_Aim.touchStrengthRay : 0f);
 
             if (!h.AimValid)
             {
@@ -231,14 +262,19 @@ namespace PumpkinCarving
         {
             h.Tracked = false;
             h.Pinching = false;
+            h.GrabPinching = false;
+            h.RayValid = false;
             h.PinchStrength = 0f;
             h.AimValid = false;
-            m_SystemPinch[type == HandType.HandLeft ? 0 : 1] = false;
+            int idx = type == HandType.HandLeft ? 0 : 1;
+            m_SystemPinch[idx] = false;
+            m_GrabPinch[idx] = false;
         }
 
-        static float ReadSystemPinch(HandType type)
+        static float ReadSystemPinch(HandType type, out bool ready)
         {
             var device = type == HandType.HandLeft ? PicoHandInteraction.left : PicoHandInteraction.right;
+            ready = device != null && device.added && device.pinchReady.isPressed;
             return device != null && device.added ? device.pinchValue.ReadValue() : 0f;
         }
 
@@ -555,7 +591,7 @@ namespace PumpkinCarving
                 hmd.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazeVector"), out var cv);
                 sb.Append($" hmdGaze tracked={gt} pos={gp:F2} fwd={(gr * Vector3.forward):F2} combinedVec={cv:F2}");
             }
-            string H(HandState hs) => $"{(hs.Tracked ? "on" : "off")}{(hs.Synthetic ? "/syn" : "")}{(hs.Pinching ? "/pinch" : "")} str={hs.PinchStrength:F2} ray={hs.AimRay.origin:F2}->{hs.AimRay.direction:F2}";
+            string H(HandState hs) => $"{(hs.Tracked ? "on" : "off")}{(hs.Synthetic ? "/syn" : "")}{(hs.Pinching ? "/pinch" : "")}{(hs.GrabPinching ? "/grab" : "")}{(hs.RayValid ? "/ray" : "")} str={hs.PinchStrength:F2} sysTouch={m_SawSystemTouch} ray={hs.AimRay.origin:F2}->{hs.AimRay.direction:F2}";
             sb.Append($" | L {H(LeftHand)} | R {H(RightHand)}");
             sb.Append($" | ctrlL={LeftController.Tracked} ctrlR={RightController.Tracked} handL={LeftHand.Tracked}/{LeftHand.Pinching} handR={RightHand.Tracked}/{RightHand.Pinching}");
 #endif

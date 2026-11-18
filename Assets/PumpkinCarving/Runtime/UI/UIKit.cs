@@ -114,19 +114,77 @@ namespace PumpkinCarving
                         Seg(p, new Vector2(0, 0.35f), new Vector2(0.12f, 0.78f), 0.1f));
                 case "flame":
                 {
-                    var pts = new List<Vector2>();
-                    for (int i = 0; i < 40; i++)
+                    // A licking fire: a broad base, a tall tip leaning right, a tongue on each side
+                    // and a hollow core, so it reads as fire rather than a drop of water.
+                    var outer = new[]
                     {
-                        float t = i / 40f * MathUtil.TwoPi;
-                        float r = 0.5f;
-                        var q = new Vector2(Mathf.Sin(t) * r * 0.85f, -Mathf.Cos(t) * r);
-                        if (q.y > 0f) q.x *= Mathf.Lerp(1f, 0.05f, q.y / r);
-                        q.y = q.y > 0f ? q.y * 1.75f : q.y;
-                        pts.Add(q + new Vector2(0, -0.15f));
-                    }
-                    var arr = pts.ToArray();
-                    return p => Poly(p, arr);
+                        new Vector2(0.00f, -0.82f), new Vector2(-0.38f, -0.72f), new Vector2(-0.60f, -0.44f),
+                        new Vector2(-0.64f, -0.08f), new Vector2(-0.52f, 0.24f), new Vector2(-0.56f, 0.60f),
+                        new Vector2(-0.30f, 0.38f), new Vector2(-0.16f, 0.58f), new Vector2(-0.04f, 0.94f),
+                        new Vector2(0.14f, 0.62f), new Vector2(0.30f, 0.34f), new Vector2(0.46f, 0.66f),
+                        new Vector2(0.58f, 0.26f), new Vector2(0.64f, -0.10f), new Vector2(0.56f, -0.46f),
+                        new Vector2(0.36f, -0.72f),
+                    };
+                    var inner = new[]
+                    {
+                        new Vector2(0.02f, -0.60f), new Vector2(-0.22f, -0.50f), new Vector2(-0.28f, -0.26f),
+                        new Vector2(-0.16f, -0.02f), new Vector2(-0.02f, 0.22f), new Vector2(0.08f, 0.02f),
+                        new Vector2(0.22f, -0.16f), new Vector2(0.26f, -0.42f), new Vector2(0.16f, -0.58f),
+                    };
+                    return p => Mathf.Max(Poly(p, outer), -Poly(p, inner));
                 }
+                case "turnL":
+                    // Hold-to-turn arrows: a half-turn arc with its head.
+                    return p => Mathf.Min(Arc(p, new Vector2(0f, 0.1f), 0.48f, 0.1f, 0.35f, 3.3f),
+                        Poly(p, new[] { new Vector2(-0.78f, -0.02f), new Vector2(-0.18f, -0.02f), new Vector2(-0.48f, -0.52f) }));
+                case "turnR":
+                    return p => Mathf.Min(Arc(new Vector2(-p.x, p.y), new Vector2(0f, 0.1f), 0.48f, 0.1f, 0.35f, 3.3f),
+                        Poly(new Vector2(-p.x, p.y), new[] { new Vector2(-0.78f, -0.02f), new Vector2(-0.18f, -0.02f), new Vector2(-0.48f, -0.52f) }));
+                case "marker":
+                    return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.62f, -0.38f), new Vector2(0.32f, 0.56f), new Vector2(0.56f, 0.32f), new Vector2(-0.38f, -0.62f) }),
+                        Poly(p, new[] { new Vector2(-0.66f, -0.42f), new Vector2(-0.42f, -0.66f), new Vector2(-0.8f, -0.8f) }));
+                case "rotate":
+                    return p => Mathf.Min(Arc(p, Vector2.zero, 0.52f, 0.09f, -2.4f, 2.2f),
+                        Poly(p, new[] { new Vector2(-0.28f, 0.64f), new Vector2(-0.68f, 0.84f), new Vector2(-0.62f, 0.3f) }));
+                case "photo":
+                    return p =>
+                    {
+                        float frame = Mathf.Abs(Poly(p, new[] { new Vector2(-0.78f, -0.6f), new Vector2(0.78f, -0.6f), new Vector2(0.78f, 0.6f), new Vector2(-0.78f, 0.6f) })) - 0.07f;
+                        float hill = Poly(p, new[] { new Vector2(-0.7f, -0.52f), new Vector2(-0.2f, 0.05f), new Vector2(0.1f, -0.22f), new Vector2(0.35f, 0.1f), new Vector2(0.7f, -0.3f), new Vector2(0.7f, -0.52f) });
+                        return Mathf.Min(Mathf.Min(frame, hill), Circle(p, new Vector2(0.38f, 0.3f), 0.13f));
+                    };
+                case "save":
+                    return p => Mathf.Min(Mathf.Max(Poly(p, new[] { new Vector2(-0.7f, -0.7f), new Vector2(0.7f, -0.7f), new Vector2(0.7f, 0.45f), new Vector2(0.45f, 0.7f), new Vector2(-0.7f, 0.7f) }),
+                            -Poly(p, new[] { new Vector2(-0.45f, -0.55f), new Vector2(0.45f, -0.55f), new Vector2(0.45f, -0.05f), new Vector2(-0.45f, -0.05f) })),
+                        Poly(p, new[] { new Vector2(-0.35f, -0.45f), new Vector2(0.35f, -0.45f), new Vector2(0.35f, -0.15f), new Vector2(-0.35f, -0.15f) }));
+                case "spider":
+                    return p =>
+                    {
+                        float d = Mathf.Min(Circle(new Vector2(p.x, p.y * 0.85f), new Vector2(0f, -0.12f), 0.3f), Circle(p, new Vector2(0f, 0.3f), 0.17f));
+                        for (int s2 = -1; s2 <= 1; s2 += 2)
+                            for (int k = 0; k < 4; k++)
+                            {
+                                float y0 = 0.22f - k * 0.17f;
+                                var knee = new Vector2(s2 * 0.52f, y0 + 0.22f - k * 0.1f);
+                                var foot = new Vector2(s2 * 0.8f, y0 - 0.25f - k * 0.08f);
+                                d = Mathf.Min(d, Mathf.Min(Seg(p, new Vector2(s2 * 0.12f, y0), knee, 0.055f), Seg(p, knee, foot, 0.05f)));
+                            }
+                        d = Mathf.Min(d, Seg(p, new Vector2(0f, 0.45f), new Vector2(0f, 0.95f), 0.03f));
+                        return d;
+                    };
+                case "library":
+                    return p =>
+                    {
+                        float d = float.MaxValue;
+                        for (int i = 0; i < 3; i++)
+                        {
+                            var c = new Vector2(-0.48f + i * 0.48f, -0.3f + (i == 1 ? 0.18f : 0f));
+                            float r = i == 1 ? 0.34f : 0.28f;
+                            d = Mathf.Min(d, Circle(new Vector2((p.x - c.x) * 0.85f, p.y - c.y), Vector2.zero, r));
+                            d = Mathf.Min(d, Seg(p, c + new Vector2(0f, r * 0.8f), c + new Vector2(0.06f, r + 0.18f), 0.06f));
+                        }
+                        return d;
+                    };
                 case "moon":
                     return p => Mathf.Max(Circle(p, Vector2.zero, 0.62f), -Circle(p, new Vector2(0.32f, 0.22f), 0.5f));
                 case "sun":
@@ -375,7 +433,14 @@ namespace PumpkinCarving
         public Color IconTint = UITheme.Text;
         /// <summary>Hover / press glow colour (the flame buttons glow in their own colour).</summary>
         public Color GlowColor = new Color(1f, 0.55f, 0.15f);
+        /// <summary>Called every frame while the button is held down (pinch, trigger or a pushed fingertip).</summary>
+        public Action<float> WhileHeld;
+        /// <summary>Pressed right now (held by a ray or a fingertip).</summary>
+        public bool Held { get; private set; }
         public int Priority => 10;
+        UISurface m_SwitchTrack, m_SwitchKnob;
+        float m_SwitchPos;
+        const float k_SwitchW = 0.019f, k_SwitchH = 0.0105f;
 
         Vector2 m_Size;
         float m_Hover, m_HoverTarget, m_Press, m_Flash;
@@ -433,6 +498,13 @@ namespace PumpkinCarving
         {
             var icon = Surface.Icon;
             var size = m_Size;
+            // An on/off switch takes the right end; centre the rest in what's left.
+            float shift = 0f;
+            if (m_SwitchTrack != null)
+            {
+                size.x -= k_SwitchW + 0.008f;
+                shift = -(k_SwitchW + 0.008f) / 2f;
+            }
             if (Label == null)
             {
                 if (icon == null) return;
@@ -455,9 +527,9 @@ namespace PumpkinCarving
                     textW = avail;
                 }
                 float x0 = -(iconS + gap + textW) / 2f;
-                float iconX = m_IconRight ? -x0 - iconS : x0;
-                float textX = m_IconRight ? x0 + textW / 2f : x0 + iconS + gap + textW / 2f;
-                Surface.IconRect = new Rect(iconX / size.x + 0.5f, 0.5f - iconS / 2f / size.y, iconS / size.x, iconS / size.y);
+                float iconX = (m_IconRight ? -x0 - iconS : x0) + shift;
+                float textX = (m_IconRight ? x0 + textW / 2f : x0 + iconS + gap + textW / 2f) + shift;
+                Surface.IconRect = new Rect(iconX / m_Size.x + 0.5f, 0.5f - iconS / 2f / size.y, iconS / m_Size.x, iconS / size.y);
                 Label.alignment = TextAlignmentOptions.Capline;
                 Label.rectTransform.sizeDelta = new Vector2(textW + 0.004f, size.y);
                 Label.transform.localPosition = new Vector3(textX, 0f, -0.0015f);
@@ -475,8 +547,54 @@ namespace PumpkinCarving
             }
             else
             {
-                Label.transform.localPosition = new Vector3(0f, 0f, -0.0015f);
+                Label.transform.localPosition = new Vector3(shift, 0f, -0.0015f);
             }
+        }
+
+        /// <summary>The label's size as laid out (after shrinking to fit).</summary>
+        public float LabelFontSize => Label != null ? Label.fontSize : 0f;
+
+        /// <summary>Caps the label's size (so a row of buttons can share one size).</summary>
+        public void LimitLabelSize(float fontSize)
+        {
+            if (Label == null || fontSize >= m_FontSize) return;
+            m_FontSize = fontSize;
+            Layout();
+        }
+
+        /// <summary>Adds an on/off switch at the right end, so a toggle's state reads at a glance.</summary>
+        public void AddSwitch()
+        {
+            if (m_SwitchTrack != null) return;
+            m_SwitchTrack = UISurface.Create(m_Visual, "SwitchTrack", new Vector2(k_SwitchW, k_SwitchH), k_SwitchH * 0.5f, 2);
+            m_SwitchTrack.Pad = 0.002f;
+            m_SwitchTrack.GlowWidth = 0f;
+            m_SwitchTrack.transform.localPosition = new Vector3(m_Size.x / 2f - 0.006f - k_SwitchW / 2f, 0f, -0.001f);
+            m_SwitchKnob = UISurface.Create(m_SwitchTrack.transform.parent, "SwitchKnob", new Vector2(k_SwitchH * 0.72f, k_SwitchH * 0.72f), k_SwitchH * 0.36f, 3);
+            m_SwitchKnob.Pad = 0.001f;
+            m_SwitchKnob.GlowWidth = 0f;
+            m_SwitchKnob.Top = m_SwitchKnob.Bottom = Color.white;
+            m_SwitchKnob.Rim = new Color(0, 0, 0, 0);
+            m_SwitchPos = Toggled ? 1f : 0f;
+            Layout();
+            Refresh();
+        }
+
+        void RefreshSwitch()
+        {
+            if (m_SwitchTrack == null) return;
+            m_SwitchPos = Mathf.MoveTowards(m_SwitchPos, Toggled ? 1f : 0f, Time.deltaTime * 8f);
+            var on = new Color(0.36f, 0.86f, 0.42f, 1f);
+            var off = new Color(0.08f, 0.04f, 0.1f, 0.95f);
+            m_SwitchTrack.Top = m_SwitchTrack.Bottom = Color.Lerp(off, on, m_SwitchPos);
+            m_SwitchTrack.Rim = Toggled ? new Color(0.1f, 0.3f, 0.12f, 0.8f) : new Color(1f, 0.85f, 0.7f, 0.6f);
+            m_SwitchTrack.Opacity = Interactable ? 1f : 0.55f;
+            m_SwitchTrack.Apply();
+            var c = m_SwitchTrack.transform.localPosition;
+            float travel = (k_SwitchW - k_SwitchH) / 2f;
+            m_SwitchKnob.transform.localPosition = new Vector3(c.x + Mathf.Lerp(-travel, travel, m_SwitchPos), c.y, c.z - 0.0008f);
+            m_SwitchKnob.Top = m_SwitchKnob.Bottom = Toggled ? Color.white : new Color(0.85f, 0.78f, 0.9f, 1f);
+            m_SwitchKnob.Apply();
         }
 
         public void SetToggled(bool on)
@@ -519,17 +637,19 @@ namespace PumpkinCarving
 
         void Refresh()
         {
-            Surface.Top = Toggled ? AccentTop : BaseTop;
-            Surface.Bottom = Toggled ? AccentBottom : BaseBottom;
-            Surface.Rim = Toggled ? new Color(1f, 0.9f, 0.6f, 0.8f) : UITheme.Rim;
-            Surface.IconColor = Toggled ? (IconTint == UITheme.Text ? UITheme.TextDark : IconTint) : (Interactable ? IconTint : UITheme.TextDim);
-            if (Label != null) Label.color = Toggled ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
+            bool accent = Toggled && m_SwitchTrack == null;
+            Surface.Top = accent ? AccentTop : BaseTop;
+            Surface.Bottom = accent ? AccentBottom : BaseBottom;
+            Surface.Rim = accent ? new Color(1f, 0.9f, 0.6f, 0.8f) : UITheme.Rim;
+            Surface.IconColor = accent ? (IconTint == UITheme.Text ? UITheme.TextDark : IconTint) : (Interactable ? IconTint : UITheme.TextDim);
+            if (Label != null) Label.color = accent ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
             float breath = Pulse > 0f && Interactable ? Pulse * (0.55f + 0.45f * Mathf.Sin(Time.time * 3.2f)) : 0f;
             float glow = Mathf.Max(Mathf.Max(m_Hover * 0.9f, m_Flash), breath);
             Surface.Glow = new Color(GlowColor.r, GlowColor.g, GlowColor.b, glow);
             Surface.Press = m_Press;
             Surface.Opacity = Interactable ? 1f : 0.55f;
             Surface.Apply();
+            RefreshSwitch();
         }
 
         void Click(Pointer p)
@@ -550,6 +670,7 @@ namespace PumpkinCarving
             m_Cooldown -= Time.deltaTime;
             var hub = InputHub.Instance;
             float poke = 0f;
+            bool pokeHeld = false;
             if (hub != null && Interactable)
             {
                 foreach (var p in hub.All)
@@ -565,10 +686,13 @@ namespace PumpkinCarving
                         continue;
                     }
                     poke = Mathf.Max(poke, Mathf.InverseLerp(-0.012f, 0.004f, local.z));
+                    if (local.z >= -0.001f) pokeHeld = true;
                     if (prev < -0.001f && local.z >= 0.0f) Click(p);
                     m_PokeDepth[p] = local.z;
                 }
             }
+            Held = Interactable && (m_RayPressed || pokeHeld);
+            if (Held && WhileHeld != null) WhileHeld(Time.deltaTime);
             m_HoverTarget = m_Hovering.Count > 0 ? 1f : Mathf.Max(0f, poke > 0f ? 0.8f : 0f);
             m_Hover = Mathf.MoveTowards(m_Hover, m_HoverTarget, Time.deltaTime * 8f);
             float pressTarget = Mathf.Max(poke, m_RayPressed ? 1f : 0f);

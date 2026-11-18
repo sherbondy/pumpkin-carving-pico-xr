@@ -15,12 +15,15 @@ MonoBehaviour:
   shaders:
   - {fileID: 4800000, guid: 28dd74e47151a4647908b51475e157f3, type: 3}
   - {fileID: 4800000, guid: 55e57ba1db96e4c9fae302bd24d77591, type: 3}
+  - {fileID: 4800000, guid: 8840a2d907da34daeb3f5660c169b84f, type: 3}
   - {fileID: 4800000, guid: 1cd63ee07e20641cda94415074cd1295, type: 3}
   - {fileID: 4800000, guid: 304640768d85546e889fcb69526266ae, type: 3}
   - {fileID: 4800000, guid: f321e185e71ee489998d24c772f014c4, type: 3}
   - {fileID: 4800000, guid: e53cd76343a3949f7b2bfa655f99dab4, type: 3}
   - {fileID: 4800000, guid: e22fd697ef5f34dbb902f9c833a726a2, type: 3}
   - {fileID: 4800000, guid: 178daf8a9fcc1421d93e90b858b93b10, type: 3}
+  - {fileID: 4800000, guid: bf0b47698fadb49f5926bb5a4bf65f1c, type: 3}
+  - {fileID: 4800000, guid: f153ddca4210845ea9b277552630e403, type: 3}
   - {fileID: 4800000, guid: 993bd31815ae44e09876d6584ba34582, type: 3}
   - {fileID: 4800000, guid: fc2c8fd183fb240619a2206e8454820d, type: 3}
   - {fileID: 4800000, guid: aa140e45d9897439b9445db840c91f67, type: 3}
@@ -31,6 +34,9 @@ MonoBehaviour:
   - {fileID: 4800000, guid: 3d8f4ad80c1b9487ba1ef1d6abd57fef, type: 3}
   - {fileID: 4800000, guid: 669ba3569268e494cb7878e2d5d80f13, type: 3}
   - {fileID: 4800000, guid: a7e8184f2c1674bcba9caa6f77dd9314, type: 3}
+  instancedMaterials:
+  - {fileID: 2100000, guid: b2176945f8d174d16a4c7e7b56f683c8, type: 2}
+  - {fileID: 2100000, guid: 90b2043e8d60447babfecdfae2c521ad, type: 2}
   titleFont: {fileID: 11400000, guid: a6e759cf6239a41cd9bea1711f8a03f4, type: 2}
   bodyFont: {fileID: 11400000, guid: 0f9fe1d15eb1a48158cd23ad9e1c3544, type: 2}
   nightLut: {fileID: 0}

@@ -30,6 +30,16 @@ namespace PumpkinCarving
         public LightingRig Rig { get; private set; }
         /// <summary>Photo, 360° GIF and 3D model exports (Share tab).</summary>
         public ShareController Share { get; private set; }
+        /// <summary>The floating tools and their rack.</summary>
+        public ToolRack Rack { get; private set; }
+        /// <summary>Your hands drawn over virtual things (see-through to passthrough, or glowing in the Hollow).</summary>
+        public HandVisuals Hands { get; private set; }
+        public PumpkinLibrary Library { get; private set; }
+        public DisplayShelf Shelf { get; private set; }
+        /// <summary>The library entry the pumpkin on the turntable is saved as (null: not yet saved).</summary>
+        public string CurrentEntryId { get; private set; }
+        int m_SavedVersion;
+        const string k_FingertipPref = "PumpkinCarving.FingertipTools";
         public bool Ready { get; private set; }
         /// <summary>Sensor permissions the user declined (features fall back without them).</summary>
         public List<string> DeniedPermissions { get; private set; } = new List<string>();
@@ -78,17 +88,15 @@ namespace PumpkinCarving
             Input.Init(Platform, Head);
             gameObject.AddComponent<SurfaceManager>().Init(Platform);
 
-            // Explain the sensor permissions over passthrough and only then let the headset ask,
-            // instead of system prompts over a black screen before anything has appeared.
+            // The headset asks for the sensor permissions itself as the session starts; wait for the
+            // answers before starting the features that need them.
             var missing = PermissionGate.Missing();
             if (missing.Count > 0)
             {
-                loading.Dismiss();
-                var gate = PermissionGate.Show(transform, Head, missing);
+                var gate = PermissionGate.Await(transform, missing);
                 while (!gate.Done) yield return null;
                 DeniedPermissions = new List<string>(gate.Denied);
                 Destroy(gate.gameObject);
-                loading = LoadingCard.Show(transform, Head);
             }
             Platform.StartFeatures();
 
@@ -96,16 +104,18 @@ namespace PumpkinCarving
             Carving = gameObject.AddComponent<CarvingController>();
             Carving.Init(Input);
             Carving.Bench = Bench;
+            Rack = ToolRack.Create(this);
+            Input.GrabClaim = Rack.Claim;
+            Hands = HandVisuals.Create(this);
+            SetFingertipTools(PlayerPrefs.GetInt(k_FingertipPref, 0) == 1, false);
             Auto = new GameObject("AutoCarver").AddComponent<AutoCarver>();
             Auto.transform.SetParent(transform, false);
             Auto.Init(Carving);
             Placement = gameObject.AddComponent<PlacementController>();
             Placement.Init(Bench, Input, Head);
             Placement.ActiveChanged += a => UpdateCarvingActive();
-            Placement.Placed += () => Panel?.Flash("Placed! It's anchored to your room now.", 4f);
             Placement.Rejected += msg => Panel?.Flash(msg, 3f);
             Carving.BlockedAttempt += OnBlockedCarve;
-            Carving.PinchedPumpkin += OnPinchedPumpkin;
 
             // Wait for a valid head pose before placing things relative to it. Position can arrive a
             // few frames before orientation (the emulator reports identity rotation at first), and a
@@ -119,6 +129,7 @@ namespace PumpkinCarving
 
             var pumpkin = Bench.SpawnPumpkin(7);
             Carving.SetTarget(pumpkin);
+            m_SavedVersion = pumpkin.Canvas.Version;
             Bench.PumpkinSpawned += p => Carving.SetTarget(p);
             FaceCarvingSideToUser();
 
@@ -126,9 +137,14 @@ namespace PumpkinCarving
             Environment.Init(Platform, Head, Rig, Bench);
             Share = gameObject.AddComponent<ShareController>();
             Share.Init(this);
+            UnityMain.Ensure(transform);
+            Library = PumpkinLibrary.Create(transform);
+            Shelf = DisplayShelf.Create(this);
+            Library.Changed += () => { Shelf.Refresh(); Panel?.RefreshLibrary(); };
+            Shelf.Refresh();
             Panel = CarvingPanel.Build(transform, this);
             Panel.Recenter(true);
-            PlaceHandle = UIButton3D.Create(Bench.transform, "PlaceHandle", new Vector2(0.16f, 0.034f), "Place on a surface", IconFactory.Get("pin"), 0.0115f, true);
+            PlaceHandle = UIButton3D.Create(Bench.transform, "PlaceHandle", new Vector2(0.09f, 0.032f), "Move", IconFactory.Get("pin"), 0.0115f, true);
             CarvingPanel.StylePrimary(PlaceHandle);
             PlaceHandle.OnClick = TogglePlacement;
 
@@ -138,10 +154,9 @@ namespace PumpkinCarving
             Environment.StartAmbience();
             AudioDirector.Instance?.Play(Sfx.Chime, Bench.PumpkinCenter, 1f, 0.6f);
             CarveFX.Instance?.Sparkle(Bench.PumpkinCenter + Vector3.up * 0.15f, 30);
-            Panel.Flash(OnDevice ? "Happy Halloween! Touch the pumpkin with a fingertip to carve." : "Happy Halloween! Click and drag on the pumpkin to carve.", 8f);
 
             if (DeniedPermissions.Count > 0)
-                Panel.Flash("Some features are off. You can allow them in the headset's Settings, under this app's permissions.", 8f);
+                Panel.Flash("Some sensors are off. Allow them in Settings.", 8f);
 
             var pilot = AutoPilot.FromLaunchArgs();
             if (pilot != null) gameObject.AddComponent<AutoPilot>().Run(this, pilot);
@@ -238,12 +253,33 @@ namespace PumpkinCarving
             return p.FacingUV(Head.transform.position, v);
         }
 
+        /// <summary>How far the stencil is turned (degrees); the Stencils tab's rotate button steps it.</summary>
+        public float StencilAngle { get; private set; }
+
+        /// <summary>A photo design laid on the pumpkin (instead of a stencil), and where.</summary>
+        public PhotoDesign Photo { get; private set; }
+        Vector2 m_PhotoCenter;
+
+        /// <summary>Lays a photo (or a design made from one) on the side of the pumpkin facing you.</summary>
+        public void PastePhoto(PhotoDesign d)
+        {
+            if (Bench.Pumpkin == null || Auto.Running || d == null) return;
+            Bench.Pumpkin.Canvas.ClearChannels(UnityEngine.Rendering.ColorWriteMask.Blue);
+            m_PendingDesign = null;
+            Auto.ForgetTransfer();
+            Photo = d;
+            m_PhotoCenter = FrontUV();
+            Bench.Pumpkin.SetPrint(d.Print, m_PhotoCenter, StencilAngle * Mathf.Deg2Rad, d.Size, d.PrintOpacity);
+            AudioDirector.Instance?.Play(Sfx.Sparkle, Bench.Pumpkin.SurfacePoint(m_PhotoCenter));
+            CarveFX.Instance?.Sparkle(Bench.Pumpkin.SurfacePoint(m_PhotoCenter), 10);
+        }
+
         public void TransferStencil(StencilDesign d)
         {
             if (Bench.Pumpkin == null || Auto.Running) return;
-            m_PendingDesign = d;
-            StartCoroutine(Auto.Transfer(Bench.Pumpkin, d, FrontUV()));
-            Panel.Flash(Loc.Format("\"{0}\" transferred. Auto-Carve it, or trace the dots with the Knife on the Carve tab!", Loc.Tr(d.Name)), 6f);
+            if (Photo != null) { Photo = null; Bench.Pumpkin.SetPrint(null, Vector2.zero, 0f, Vector2.zero, 0f); }
+            m_PendingDesign = d.Source ?? d;
+            StartCoroutine(Auto.Transfer(Bench.Pumpkin, m_PendingDesign.Rotated(StencilAngle), FrontUV()));
         }
 
         public void AutoCarveCurrent()
@@ -260,12 +296,25 @@ namespace PumpkinCarving
                 Auto.Skip();
                 return;
             }
-            var d = Auto.Transferred ?? m_PendingDesign;
+            if (Photo != null)
+            {
+                if (Photo.Carves && Bench.Pumpkin != null) StartCoroutine(CarvePhoto());
+                return;
+            }
+            var d = Auto.Transferred ?? m_PendingDesign?.Rotated(StencilAngle);
             if (d == null || Bench.Pumpkin == null) return;
             StartCoroutine(Auto.Carve(Bench.Pumpkin, d, Auto.Transferred != null ? Auto.TransferCenter : FrontUV()));
         }
 
         bool m_CarveQueued;
+
+        IEnumerator CarvePhoto()
+        {
+            var pk = Bench.Pumpkin;
+            var design = Photo;
+            yield return Auto.CarveImage(pk, design, m_PhotoCenter, StencilAngle * Mathf.Deg2Rad);
+            if (pk != null && Photo == design) { pk.SetPrint(null, Vector2.zero, 0f, Vector2.zero, 0f); Photo = null; }
+        }
 
         IEnumerator CarveAfterTransfer()
         {
@@ -274,12 +323,23 @@ namespace PumpkinCarving
             AutoCarveCurrent();
         }
 
+        /// <summary>Turns the stencil a step (re-pouncing it if one is on the pumpkin).</summary>
+        public void RotateStencil()
+        {
+            StencilAngle = Mathf.Repeat(StencilAngle + 45f, 360f);
+            if (Photo != null && Bench.Pumpkin != null && !Auto.Running)
+                Bench.Pumpkin.SetPrint(Photo.Print, m_PhotoCenter, StencilAngle * Mathf.Deg2Rad, Photo.Size, Photo.PrintOpacity);
+            else if (m_PendingDesign != null && !Auto.Running) TransferStencil(m_PendingDesign);
+        }
+
         public void ClearPattern()
         {
             if (Bench.Pumpkin == null || Auto.Running) return;
             Bench.Pumpkin.Canvas.ClearChannels(UnityEngine.Rendering.ColorWriteMask.Blue);
             m_PendingDesign = null;
             Auto.ForgetTransfer();
+            Photo = null;
+            Bench.Pumpkin.SetPrint(null, Vector2.zero, 0f, Vector2.zero, 0f);
         }
 
         public void ToggleCandle()
@@ -296,10 +356,8 @@ namespace PumpkinCarving
         IEnumerator LightSequence()
         {
             m_Busy = true;
-            Panel.Flash("Cutting a lid and lighting the candle...", 5f);
             if (!Environment.Night) Environment.SetNight(true, 3.5f);
             yield return Bench.LightUp(Carving, Auto);
-            Panel.Flash("Happy Halloween! Spin the pumpkin and watch the shadows dance.", 6f);
             m_Busy = false;
         }
 
@@ -320,7 +378,6 @@ namespace PumpkinCarving
             else
             {
                 Placement.Begin();
-                Panel.Flash(OnDevice ? "Look at a table or the floor, then pinch to set your pumpkin down." : "Point at the table or floor and click to place.", 5f);
             }
         }
 
@@ -329,17 +386,50 @@ namespace PumpkinCarving
             if (Carving.Undo()) AudioDirector.Instance?.Play(Sfx.Undo, Bench.PumpkinCenter);
         }
 
-        public void NewPumpkin()
+        bool Dirty => Bench != null && Bench.Pumpkin != null && Bench.Pumpkin.Canvas != null && Bench.Pumpkin.Canvas.Version != m_SavedVersion;
+
+        /// <summary>Saves the pumpkin on the turntable to the library (only if it changed, unless forced).</summary>
+        public void SaveCurrent(bool force = false)
+        {
+            if (Library == null || Bench == null || Bench.Pumpkin == null || Share == null) return;
+            if (!force && !Dirty) return;
+            CurrentEntryId = Library.Save(Bench.Pumpkin, CurrentEntryId, Bench.Seed, Share.Photographer);
+            m_SavedVersion = Bench.Pumpkin.Canvas.Version;
+        }
+
+        public void NewPumpkin() => NewPumpkin(PumpkinKind.Classic);
+
+        public void NewPumpkin(PumpkinKind kind)
         {
             if (Auto.Running || m_Busy) return;
+            SaveCurrent();
             bool wasLit = Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit;
             PumpkinChunk.ClearAll();
-            var p = Bench.SpawnPumpkin();
+            var p = Bench.SpawnPumpkin(null, kind);
             Carving.SetTarget(p);
+            CurrentEntryId = null;
+            m_SavedVersion = p.Canvas.Version;
+            Shelf?.Refresh();
             if (wasLit) AudioDirector.Instance?.SetLoop(Loop.Crackle, 0f);
             AudioDirector.Instance?.Play(Sfx.Pop, p.transform.position, 0.7f);
             CarveFX.Instance?.Sparkle(p.transform.position + Vector3.up * 0.1f, 24);
             StartCoroutine(PopIn(p.transform));
+            ForgetDesign();
+        }
+
+        /// <summary>Raised after New / a kind / a saved pumpkin replaces the one on the turntable.</summary>
+        public event System.Action PumpkinSwitched;
+
+        /// <summary>
+        /// The stencil or photo design picked for the old pumpkin isn't on the new one: forget it,
+        /// so Auto-Carve doesn't carve it there unseen. (A photo's designs stay on offer.)
+        /// </summary>
+        void ForgetDesign()
+        {
+            m_PendingDesign = null;
+            Auto.ForgetTransfer();
+            Photo = null;
+            PumpkinSwitched?.Invoke();
         }
 
         IEnumerator PopIn(Transform t)
@@ -355,6 +445,29 @@ namespace PumpkinCarving
 
         public void OnTabChanged(CarvingPanel.Tab t) => UpdateCarvingActive(t);
 
+        /// <summary>Tools on your fingertip (picked on the Carve tab) instead of floating on the rack.</summary>
+        public void SetFingertipTools(bool on, bool remember = true)
+        {
+            Carving.FingertipTools = on;
+            if (Rack != null)
+            {
+                Rack.Shown = !on;
+                if (on) foreach (var t in Rack.Tools) if (t.HeldBy != null) t.Release();
+            }
+            if (remember)
+            {
+                PlayerPrefs.SetInt(k_FingertipPref, on ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>A tool button on the panel: floating tools come to you; otherwise it's the tool your finger (or cursor) carves with.</summary>
+        public void PickTool(CarveTool t)
+        {
+            Carving.SelectTool(t);
+            if (!Carving.FingertipTools && Rack != null && OnDevice) Rack.Summon(t);
+        }
+
         /// <summary>The tools are only in your hands on the Carve tab (and never while placing), so
         /// reaching past the pumpkin for another tab's buttons can't nick it.</summary>
         void UpdateCarvingActive(CarvingPanel.Tab? tab = null)
@@ -367,16 +480,7 @@ namespace PumpkinCarving
         void OnBlockedCarve()
         {
             if (Ready && !Placement.Active && Panel.CurrentTab != CarvingPanel.Tab.Carve)
-                Panel.Flash("Open the Carve tab to pick up your tools.", 3f);
-        }
-
-        float m_LastPinchHint = -100f;
-
-        void OnPinchedPumpkin()
-        {
-            if (!Ready || Time.time - m_LastPinchHint < 25f) return;
-            m_LastPinchHint = Time.time;
-            Panel.Flash("Carve by touching the pumpkin with a fingertip. Pinch and drag to turn it.", 5f);
+                Panel.Flash("Open Carve to use tools", 3f);
         }
 
         bool m_HandlePlaced;
@@ -418,23 +522,12 @@ namespace PumpkinCarving
             return p.StemPivot.position.y + p.Shape.Params.stemLength * p.transform.lossyScale.y;
         }
 
+        /// <summary>The panel's hint line: only what the controls can't say themselves.</summary>
         public string ContextHint()
         {
             if (!Ready) return "";
-            if (Placement.Active) return OnDevice ? "Look at a table or the floor, then pinch to set it down." : "Point at the table or floor and click to place.";
-            if (Auto.Running) return "Carving your pattern...";
-            if (Environment.Transitioning) return "";
-            var tab = Panel.CurrentTab;
-            if (tab == CarvingPanel.Tab.Carve)
-            {
-                if (Carving.StrokeCount == 0)
-                    return OnDevice ? "Touch the pumpkin with your fingertip to carve. Pinch and drag to turn it." : "Click and drag on the pumpkin to carve.";
-                return CarveTools.Get(Carving.Tool).Hint;
-            }
-            if (tab == CarvingPanel.Tab.Light) return Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit ? "Try a spooky flame colour!" : "Light it up for the full jack-o'-lantern.";
-            if (tab == CarvingPanel.Tab.World) return Environment.Mode == WorldMode.Immersive ? "Welcome to Spooky Hollow." : "Your pumpkin lives in your room.";
-            if (tab == CarvingPanel.Tab.Share) return "Show it off: a photo, a spinning GIF or a 3D model.";
-            return "Classic patterns, ready to carve.";
+            if (Placement.Active) return OnDevice ? "Pinch a table or the floor" : "Click a table or the floor";
+            return "";
         }
 
         // ---- Desktop / editor shortcuts ------------------------------------------------------------------
@@ -445,14 +538,11 @@ namespace PumpkinCarving
             if (!Ready) return;
             UpdateCarvingActive();
             UpdatePlaceHandle();
+            Bench.TurnButtonsVisible = !Placement.Active;
             var kb = Keyboard.current;
             if (kb == null) return;
-            if (kb.digit1Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Knife);
-            if (kb.digit2Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Gouge);
-            if (kb.digit3Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Etcher);
-            if (kb.digit4Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Drill);
-            if (kb.digit5Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Stamp);
-            if (kb.digit6Key.wasPressedThisFrame) Carving.SelectTool(CarveTool.Regrow);
+            for (int i = 0; i < CarveTools.All.Length && i < 7; i++)
+                if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.Digit1 + i)].wasPressedThisFrame) { Carving.SelectTool(CarveTools.All[i].Id); Panel.RefreshAll(); }
             if (kb.zKey.wasPressedThisFrame) Undo();
             if (kb.lKey.wasPressedThisFrame) ToggleCandle();
             if (kb.nKey.wasPressedThisFrame) ToggleNight();
@@ -476,8 +566,55 @@ namespace PumpkinCarving
             return 0;
         }
 
+        /// <summary>Puts a saved pumpkin back on the turntable, carving, ink, lid and candle as they were.</summary>
+        public void LoadPumpkin(LibraryEntry e)
+        {
+            if (e == null || Auto.Running || m_Busy || e.Id == CurrentEntryId) return;
+            SaveCurrent();
+            bool wasLit = Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit;
+            PumpkinChunk.ClearAll();
+            var p = Bench.SpawnPumpkin(e.Seed, e.PumpkinKind);
+            Carving.SetTarget(p);
+            CurrentEntryId = e.Id;
+            Shelf?.Refresh();
+            // Turn its carving to face you.
+            Bench.SpinTo((e.FrontU - 0.75f) * 360f);
+            if (wasLit) AudioDirector.Instance?.SetLoop(Loop.Crackle, 0f);
+            AudioDirector.Instance?.Play(Sfx.Pop, p.transform.position, 0.7f);
+            StartCoroutine(PopIn(p.transform));
+            ForgetDesign();
+            var marks = Library.LoadMarks(e);
+            Library.LoadVolume(e, bytes =>
+            {
+                if (p == null || p.Canvas == null) { if (marks != null) Destroy(marks); return; }
+                if (bytes != null) p.Canvas.Volume.LoadBytes(bytes);
+                if (marks != null)
+                {
+                    Graphics.Blit(marks, p.Canvas.Marks);
+                    p.Canvas.Marks.GenerateMips();
+                    Destroy(marks);
+                }
+                p.Canvas.ClearUndo();
+                Carving.Regions?.Request(p.Canvas);
+                var carver = p.GetComponent<PumpkinCarver>();
+                if (carver != null && e.HasLid) { carver.SeatNextLid = true; carver.RequestIslandCheck(); }
+                p.Candle.SetStyle((FlameStyle)e.Flame);
+                if (e.Lit)
+                {
+                    p.Candle.SetLit(true);
+                    AudioDirector.Instance?.SetLoop(Loop.Crackle, 0.35f, p.Candle.FlamePosition);
+                }
+                if (p.TryGetCarveFocus(out _) == false) p.NoteCarving(new Vector2(e.FrontU, 0.5f), 1f);
+                m_SavedVersion = p.Canvas.Version;
+                CarveFX.Instance?.Sparkle(p.transform.position + Vector3.up * 0.1f, 24);
+            });
+        }
+
+        void OnApplicationQuit() => SaveCurrent();
+
         void OnApplicationPause(bool paused)
         {
+            if (paused) SaveCurrent();
             if (!paused && Platform != null && Environment != null && Environment.Mode == WorldMode.Passthrough)
                 Platform.SetPassthrough(true);
         }

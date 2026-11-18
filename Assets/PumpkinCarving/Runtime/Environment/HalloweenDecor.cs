@@ -42,6 +42,10 @@ namespace PumpkinCarving
         Vector3 m_SpiderAnchor;
 
         public bool Shown => m_Target > 0.5f;
+        /// <summary>Show the dangling spider (its own toggle).</summary>
+        public bool SpidersOn = true;
+        /// <summary>Set while in Spooky Hollow: the spider hangs from its lantern post.</summary>
+        public SpookyHollow InHollow;
 
         public static HalloweenDecor Build(Transform parent)
         {
@@ -53,6 +57,20 @@ namespace PumpkinCarving
         }
 
         public void SetCenter(Transform center) => m_Center = center;
+
+        float c0Y() => m_Center != null ? m_Center.position.y : 0f;
+
+        /// <summary>The room's ceiling above a point (a detected ceiling plane, else a typical 2.4 m).</summary>
+        static float CeilingHeight(Vector3 p)
+        {
+            float best = 2.4f;
+            var platform = InputHub.Instance != null ? InputHub.Instance.Platform : null;
+            if (platform != null)
+                foreach (var s in platform.Surfaces)
+                    if (s.Kind == SurfaceKind.Ceiling && s.Center.y > p.y + 0.3f && s.Center.y < 3.5f)
+                        best = s.Center.y - 0.01f;
+            return best;
+        }
 
         public void Show(bool on)
         {
@@ -352,18 +370,45 @@ namespace PumpkinCarving
                 g.Root.localScale = Vector3.one * vis;
             }
 
-            if (m_Spider != null && cam != null)
+            if (m_Spider != null)
             {
-                // Dangles in the corner of your view, beside the carving station.
-                var side = Vector3.ProjectOnPlane(cam.transform.right, Vector3.up).normalized;
-                var anchor = center + side * 0.7f + Vector3.up * 2.4f;
-                m_SpiderAnchor = Vector3.Lerp(m_SpiderAnchor == Vector3.zero ? anchor : m_SpiderAnchor, anchor, Time.deltaTime * 0.3f);
-                float drop = Mathf.Lerp(0.4f, 1.15f, 0.5f + 0.5f * Mathf.Sin(t * 0.35f)) * vis;
-                var sp = m_SpiderAnchor + Vector3.down * drop + new Vector3(Mathf.Sin(t * 1.3f), 0, Mathf.Cos(t * 1.1f)) * 0.01f;
-                m_Spider.position = sp;
-                m_Spider.rotation = Quaternion.Euler(0, t * 20f, 0);
-                m_Thread.position = sp + Vector3.up * 0.03f;
-                m_Thread.localScale = new Vector3(1f, Mathf.Max(0.001f, (m_SpiderAnchor - sp).magnitude), 1f);
+                bool show = SpidersOn;
+                if (m_Spider.gameObject.activeSelf != show)
+                {
+                    m_Spider.gameObject.SetActive(show);
+                    m_Thread.gameObject.SetActive(show);
+                }
+                if (show)
+                {
+                    // Hangs from something real and stays there: the lantern post's arm in the hollow,
+                    // in your room from the ceiling beside the station (on your right, clear of the
+                    // panel), so it never follows your view around.
+                    Vector3 anchor;
+                    float scale = 1f;
+                    if (InHollow != null)
+                    {
+                        anchor = InHollow.SpiderAnchor;
+                        scale = 1.6f;
+                    }
+                    else
+                    {
+                        var c = m_Center != null ? m_Center : transform;
+                        anchor = c.position + c.right * 0.55f + c.forward * 0.18f;
+                        anchor.y = CeilingHeight(anchor);
+                    }
+                    m_SpiderAnchor = anchor;
+                    // Lowers itself slowly, pauses, climbs back a little; sways gently on the thread.
+                    float cycle = 0.5f + 0.5f * Mathf.Sin(t * 0.3f);
+                    float maxDrop = InHollow != null ? 0.75f : Mathf.Clamp(anchor.y - (c0Y() + 0.35f), 0.4f, 1.2f);
+                    float drop = Mathf.Lerp(maxDrop * 0.45f, maxDrop, cycle) * vis + 0.05f;
+                    var sway = new Vector3(Mathf.Sin(t * 1.1f), 0f, Mathf.Cos(t * 0.83f)) * (0.012f * drop);
+                    var sp = anchor + Vector3.down * drop + sway;
+                    m_Spider.localScale = Vector3.one * scale;
+                    m_Spider.SetPositionAndRotation(sp, Quaternion.Euler(0f, Mathf.Sin(t * 0.25f) * 35f, 0f));
+                    m_Thread.position = sp + Vector3.up * 0.03f * scale;
+                    m_Thread.rotation = Quaternion.FromToRotation(Vector3.up, (anchor - m_Thread.position).normalized);
+                    m_Thread.localScale = new Vector3(scale, Mathf.Max(0.001f, (anchor - m_Thread.position).magnitude), scale);
+                }
             }
 
             if (m_Mist != null)

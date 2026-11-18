@@ -29,19 +29,47 @@ namespace PumpkinCarving.EditorTools
             var app = doc.SelectSingleNode("/manifest/application") as XmlElement;
             if (app == null) return;
             const string name = "unityplayer.SkipPermissionsDialog";
+            XmlElement skip = null;
             foreach (XmlNode n in app.ChildNodes)
-                if (n is XmlElement e && e.Name == "meta-data" && e.GetAttribute("name", AndroidNs) == name)
-                {
-                    e.SetAttribute("value", AndroidNs, "true");
-                    doc.Save(manifest);
-                    return;
-                }
-            var meta = doc.CreateElement("meta-data");
-            meta.SetAttribute("name", AndroidNs, name);
-            meta.SetAttribute("value", AndroidNs, "true");
-            app.AppendChild(meta);
+                if (n is XmlElement e && e.Name == "meta-data" && e.GetAttribute("name", AndroidNs) == name) skip = e;
+            if (skip == null)
+            {
+                skip = doc.CreateElement("meta-data");
+                skip.SetAttribute("name", AndroidNs, name);
+                app.AppendChild(skip);
+            }
+            skip.SetAttribute("value", AndroidNs, "true");
+
+            // The photo picker / camera helper (Plugins/Android/PhotoPickerActivity.java).
+            const string picker = "com.pumpkincarving.photo.PhotoPickerActivity";
+            bool hasPicker = false;
+            foreach (XmlNode n in app.ChildNodes)
+                if (n is XmlElement e && e.Name == "activity" && e.GetAttribute("name", AndroidNs) == picker) hasPicker = true;
+            if (!hasPicker)
+            {
+                var act = doc.CreateElement("activity");
+                act.SetAttribute("name", AndroidNs, picker);
+                act.SetAttribute("exported", AndroidNs, "false");
+                act.SetAttribute("theme", AndroidNs, "@android:style/Theme.Translucent.NoTitleBar");
+                act.SetAttribute("configChanges", AndroidNs, "orientation|screenSize|keyboardHidden|screenLayout|uiMode|density");
+                app.AppendChild(act);
+            }
+            // Package visibility (Android 11+): we ask whether a camera app exists.
+            var root = doc.DocumentElement;
+            bool hasQueries = false;
+            foreach (XmlNode n in root.ChildNodes) if (n is XmlElement e && e.Name == "queries") hasQueries = true;
+            if (!hasQueries)
+            {
+                var queries = doc.CreateElement("queries");
+                var intent = doc.CreateElement("intent");
+                var action = doc.CreateElement("action");
+                action.SetAttribute("name", AndroidNs, "android.media.action.IMAGE_CAPTURE");
+                intent.AppendChild(action);
+                queries.AppendChild(intent);
+                root.AppendChild(queries);
+            }
             doc.Save(manifest);
-            Debug.Log("[ManifestTweaks] Added " + name);
+            Debug.Log("[ManifestTweaks] Permissions dialog skipped; photo picker activity and camera query added");
         }
     }
 }

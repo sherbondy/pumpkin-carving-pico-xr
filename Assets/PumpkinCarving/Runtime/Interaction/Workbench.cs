@@ -42,7 +42,14 @@ namespace PumpkinCarving
         float m_LastAngle, m_LastTime;
 
         public const float TurntableRadius = 0.175f;
-        const float TurntableHeight = 0.028f;
+        public const float TurntableHeight = 0.028f;
+
+        // Hold-to-turn buttons at the front of the tray (the side nearest you).
+        UIButton3D m_TurnLeft, m_TurnRight;
+        float m_HoldTime;
+        bool m_TurnPlaced;
+        /// <summary>Show the hold-to-turn buttons (the app hides them while placing).</summary>
+        public bool TurnButtonsVisible { get; set; } = true;
 
         public static Workbench Create(Transform parent)
         {
@@ -70,6 +77,12 @@ namespace PumpkinCarving
             m_Support = support.AddComponent<BoxCollider>();
             m_Support.size = new Vector3(1.8f, 0.04f, 1.8f);
             m_Support.center = new Vector3(0, -0.02f, 0);
+
+            m_TurnLeft = UIButton3D.Create(transform, "TurnLeft", new Vector2(0.036f, 0.036f), null, IconFactory.Get("turnL"));
+            m_TurnRight = UIButton3D.Create(transform, "TurnRight", new Vector2(0.036f, 0.036f), null, IconFactory.Get("turnR"));
+            // The front of the pumpkin moves the way the arrow points.
+            m_TurnLeft.WhileHeld = dt => HoldTurn(1f, dt);
+            m_TurnRight.WhileHeld = dt => HoldTurn(-1f, dt);
 
             m_ShadowCatcher = new GameObject("ShadowCatcher");
             m_ShadowCatcher.transform.SetParent(transform, false);
@@ -197,7 +210,9 @@ namespace PumpkinCarving
 
         public void SetShadowCatcher(bool on) => m_ShadowCatcher.SetActive(on);
 
-        public Pumpkin SpawnPumpkin(int? seed = null)
+        public int Seed => m_Seed;
+
+        public Pumpkin SpawnPumpkin(int? seed = null, PumpkinKind kind = PumpkinKind.Classic)
         {
             if (Pumpkin != null)
             {
@@ -205,11 +220,9 @@ namespace PumpkinCarving
                 Destroy(Pumpkin.gameObject);
             }
             m_Seed = seed ?? (m_Seed + 13);
-            var p = PumpkinParams.Hero(m_Seed);
-            p.radius = MathUtil.Range(m_Seed * 3 + 11, 0.135f, 0.155f);
-            p.heightRatio = MathUtil.Range(m_Seed * 5 + 3, 0.74f, 0.86f);
-            p.ribs = 9 + Mathf.FloorToInt(MathUtil.Hash01(m_Seed * 9 + 1) * 4f);
+            var p = PumpkinVariety.Params(kind, m_Seed);
             Pumpkin = Pumpkin.Create("Pumpkin", p, true, 2, Turntable);
+            PumpkinVariety.Apply(Pumpkin, kind);
             Carver = Pumpkin.gameObject.AddComponent<PumpkinCarver>();
             Carver.LidRestParent = Turntable;
             PositionPumpkin();
@@ -231,6 +244,55 @@ namespace PumpkinCarving
 
         public void Nudge(float degPerSecond) => m_SpinVelocity += degPerSecond;
 
+        void HoldTurn(float dir, float dt)
+        {
+            if (Busy) return;
+            // Starts slow for fine adjustments and speeds up the longer you hold.
+            m_HoldTime += dt;
+            float speed = Mathf.Lerp(18f, 75f, Mathf.Clamp01((m_HoldTime - 0.25f) / 1.2f));
+            m_SpinVelocity = 0f;
+            m_Spin += dir * speed * dt;
+            if (Pumpkin != null && Time.frameCount % 20 == 0) AudioDirector.Instance?.Play(Sfx.Snap, Turntable.position, 1.4f, 0.12f);
+        }
+
+        void UpdateTurnButtons()
+        {
+            bool show = TurnButtonsVisible && !Busy && Pumpkin != null;
+            if (m_TurnLeft.gameObject.activeSelf != show)
+            {
+                m_TurnLeft.gameObject.SetActive(show);
+                m_TurnRight.gameObject.SetActive(show);
+            }
+            if (!m_TurnLeft.Held && !m_TurnRight.Held) m_HoldTime = 0f;
+            if (!show) { m_TurnPlaced = false; return; }
+            var cam = InputHub.Instance != null ? InputHub.Instance.Head : Camera.main;
+            if (cam == null) return;
+            var head = cam.transform.position;
+            var c = Turntable.position;
+            var to = head - c;
+            to.y = 0f;
+            to = to.sqrMagnitude > 1e-4f ? to.normalized : -transform.forward;
+            var right = Vector3.Cross(Vector3.up, -to);
+            float y = Turntable.position.y + TurntableHeight * 0.55f;
+            var front = c + to * (TurntableRadius + 0.03f);
+            front.y = y;
+            for (int i = 0; i < 2; i++)
+            {
+                var b = i == 0 ? m_TurnLeft : m_TurnRight;
+                var pos = front + right * (i == 0 ? -0.075f : 0.075f);
+                var rot = Quaternion.LookRotation(pos - head, Vector3.up);
+                var t = b.transform;
+                if (!m_TurnPlaced) t.SetPositionAndRotation(pos, rot);
+                else
+                {
+                    // Only re-settle when you've walked round, not with every small head movement.
+                    float k = MathUtil.Damp(5f, Time.deltaTime);
+                    t.SetPositionAndRotation(Vector3.Lerp(t.position, pos, k), Quaternion.Slerp(t.rotation, rot, k));
+                }
+            }
+            m_TurnPlaced = true;
+        }
+
         public void SpinTo(float yaw) => m_Spin = yaw;
 
         void Update()
@@ -243,6 +305,7 @@ namespace PumpkinCarving
                 if (Mathf.Abs(m_SpinVelocity) < 0.5f) m_SpinVelocity = 0f;
             }
             Turntable.localRotation = Quaternion.Euler(0, m_Spin, 0);
+            UpdateTurnButtons();
 
             if (m_Anchor != null && Time.time > m_AnchorCheck)
             {

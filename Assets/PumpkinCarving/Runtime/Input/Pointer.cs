@@ -26,8 +26,13 @@ namespace PumpkinCarving
         /// </summary>
         public bool DragFromHand;
         public bool Select, SelectDown, SelectUp;
+        /// <summary>When this pointer last pinched / clicked (Time.time), or -1 if it never has.</summary>
+        public float LastSelectTime = -1f;
         public float SelectStrength;
         public bool Grab, GrabDown, GrabUp;
+        /// <summary>Where a held object sits (between thumb and index, or in the controller) and how it's turned.</summary>
+        public Vector3 GrabPoint;
+        public Quaternion GrabRotation = Quaternion.identity;
 
         public bool HasTip;
         public Vector3 Tip;
@@ -51,6 +56,7 @@ namespace PumpkinCarving
             SelectDown = value && !Select;
             SelectUp = !value && Select;
             Select = value;
+            if (SelectDown) LastSelectTime = Time.time;
         }
 
         public void SetGrab(bool value)

@@ -35,6 +35,30 @@ namespace PumpkinCarving
             Shapes.Add(new StencilShape { Op = op, Points = pts, Depth = depth, Width = width });
             return this;
         }
+
+        /// <summary>The design whose original it is (for rotated copies).</summary>
+        public StencilDesign Source;
+        public float Angle;
+
+        /// <summary>A copy turned by <paramref name="degrees"/> (anticlockwise as you face it).</summary>
+        public StencilDesign Rotated(float degrees)
+        {
+            var src = Source ?? this;
+            if (Mathf.Approximately(Mathf.Repeat(degrees, 360f), 0f)) return src;
+            var r = new StencilDesign { Id = src.Id, Name = src.Name, Blurb = src.Blurb, Source = src, Angle = degrees };
+            float a = degrees * Mathf.Deg2Rad, c = Mathf.Cos(a), sn = Mathf.Sin(a);
+            foreach (var shape in src.Shapes)
+            {
+                var pts = new Vector2[shape.Points.Length];
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    var p = shape.Points[i];
+                    pts[i] = new Vector2(c * p.x - sn * p.y, sn * p.x + c * p.y);
+                }
+                r.Shapes.Add(new StencilShape { Op = shape.Op, Points = pts, Depth = shape.Depth, Width = shape.Width });
+            }
+            return r;
+        }
     }
 
     /// <summary>

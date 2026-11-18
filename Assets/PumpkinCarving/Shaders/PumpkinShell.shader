@@ -17,6 +17,7 @@ Shader "PumpkinCarving/PumpkinShell"
         _Variant ("Colour Variant", Float) = 0
         _Tint ("Tint", Color) = (1, 1, 1, 1)
         [Toggle(_CHUNK)] _Chunk ("Is Chunk (no carving)", Float) = 0
+        [Toggle(_VOLUME)] _Volume ("Volumetric carving", Float) = 0
     }
 
     SubShader
@@ -31,15 +32,46 @@ Shader "PumpkinCarving/PumpkinShell"
         TEXTURE2D(_SkinBake);
         SAMPLER(sampler_SkinBake);
 
+        TEXTURE3D(_CarveVol);
+        SAMPLER(sampler_CarveVol);
+        TEXTURE2D(_CarveMarks);
+        SAMPLER(sampler_CarveMarks);
+        TEXTURE2D(_Regions);
+        TEXTURE2D(_LidMask);
+        SAMPLER(sampler_LidMask);
+        TEXTURE2D(_PhotoTex);
+        SAMPLER(sampler_PhotoTex);
+
         CBUFFER_START(UnityPerMaterial)
             float4 _CarveMask_TexelSize;
+            float4 _Regions_TexelSize;
             float4 _Shape;
             float4 _CandlePosWS;
             float4 _CandleColor;
             float4 _Tint;
+            float4 _SkinA;          // skin colour scheme (see PumpkinVariety); a = 0 for classic orange
+            float4 _SkinB;
+            float4 _SkinParams;     // x warts, y stripes, z groove darkening, w gloss
+            float4 _RegionParams;   // x highlighted region id, y highlight amount, z time
+            float4 _PhotoParams;    // print centre u, v, cos, sin
+            float4 _PhotoSize;      // print width, height (m), opacity
+            float4 _VolDims;        // carve volume W, H, D
             float _Variant;
             float _RevealAffected;
+            float _LidSeated;
         CBUFFER_END
+
+        // Encoded flesh at (uv, depth through the wall): >= 0.5 is flesh.
+        float PC_Vol(float2 uv, float w)
+        {
+            return SAMPLE_TEXTURE3D_LOD(_CarveVol, sampler_CarveVol, float3(uv, w), 0).r;
+        }
+
+        int PC_Region(float2 uv)
+        {
+            int2 p = int2(frac(uv.x) * _Regions_TexelSize.z, saturate(uv.y) * (_Regions_TexelSize.w - 1));
+            return (int)round(LOAD_TEXTURE2D(_Regions, p).r * 255.0);
+        }
 
         float4 PC_Mask(float2 uv, float lod)
         {
@@ -66,7 +98,7 @@ Shader "PumpkinCarving/PumpkinShell"
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
-            #pragma shader_feature_local _CHUNK
+            #pragma multi_compile_local _ _CHUNK _VOLUME
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fragment _ _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -140,7 +172,52 @@ Shader "PumpkinCarving/PumpkinShell"
                 float2 hitUV = uv;
                 float3 nTS = float3(0, 0, 1);
 
-            #ifndef _CHUNK
+            #if defined(_VOLUME) && !defined(_CHUNK)
+                // A seated lid covers its hole with its own mesh (skin and cut walls): don't draw the
+                // body's view into the hole on top of it.
+                if (_LidSeated > 0.5 && SAMPLE_TEXTURE2D_LOD(_LidMask, sampler_LidMask, uv, 0).r > 0.5) discard;
+                float3 Vts = float3(dot(V, T), dot(V, B), dot(V, N));
+                float vz = max(Vts.z, 0.18);
+                float2 offUV = (-Vts.xy / vz * thickness) / i.metric;
+                float reach = max(abs(offUV.x) * _CarveMask_TexelSize.z, abs(offUV.y) * _CarveMask_TexelSize.w) + 3.0;
+                float4 mN = PC_Mask(uv + offUV * 0.5, log2(reach) + 0.5);
+                if (m0.r + m0.g + mN.r + mN.g > 0.0015 && PC_Vol(uv, 0.0) < 0.5)
+                {
+                    // March the view ray through the wall in the 3D volume; the first flesh it meets
+                    // is what you see (a slanted tunnel shows its slanted walls).
+                    int steps = (int)clamp(max(reach * 0.45, _VolDims.z * 1.4), 24.0, 56.0);
+                    float prevD = 0.0;
+                    bool found = false;
+                    [loop] for (int k = 1; k <= steps; k++)
+                    {
+                        float d = k / (float)steps;
+                        if (PC_Vol(uv + offUV * d, d) >= 0.5)
+                        {
+                            float lo = prevD, hi = d;
+                            [unroll] for (int r = 0; r < 5; r++)
+                            {
+                                float mid = (lo + hi) * 0.5;
+                                if (PC_Vol(uv + offUV * mid, mid) >= 0.5) hi = mid; else lo = mid;
+                            }
+                            hitDepth = hi;
+                            found = true;
+                            break;
+                        }
+                        prevD = d;
+                    }
+                    if (!found) discard; // right through: the inside of the pumpkin shows behind
+
+                    carvedHit = true;
+                    hitUV = uv + offUV * hitDepth;
+                    float2 e = 1.0 / _VolDims.xy;
+                    float ew = 1.0 / _VolDims.z;
+                    float gu = PC_Vol(hitUV + float2(e.x, 0), hitDepth) - PC_Vol(hitUV - float2(e.x, 0), hitDepth);
+                    float gv = PC_Vol(hitUV + float2(0, e.y), hitDepth) - PC_Vol(hitUV - float2(0, e.y), hitDepth);
+                    float gw = PC_Vol(hitUV, hitDepth + ew) - PC_Vol(hitUV, max(hitDepth - ew, 0.0));
+                    float3 g = float3(gu / (2.0 * e.x * i.metric.x), gv / (2.0 * e.y * i.metric.y), -gw / (2.0 * ew * thickness));
+                    nTS = length(g) > 1e-5 ? -normalize(g) : float3(0, 0, 1);
+                }
+            #elif !defined(_CHUNK)
                 float3 Vts = float3(dot(V, T), dot(V, B), dot(V, N));
                 float vz = max(Vts.z, 0.18);
                 float2 offUV = (-Vts.xy / vz * thickness) / i.metric;
@@ -200,7 +277,7 @@ Shader "PumpkinCarving/PumpkinShell"
                     Ns = normalize(T * nTS.x + B * nTS.y + N * nTS.z);
                     float rind = 1.0 - smoothstep(0.03, 0.075, hitDepth);
                     float3 flesh = PC_FleshAlbedo(hitDepth, hitUV, i.positionOS);
-                    float3 rindCol = PC_SkinAlbedo(hitUV, i.groove, SAMPLE_TEXTURE2D(_SkinBake, sampler_SkinBake, hitUV)) * float3(0.85, 0.75, 0.55);
+                    float3 rindCol = PC_SkinAlbedoVar(hitUV, i.groove, SAMPLE_TEXTURE2D(_SkinBake, sampler_SkinBake, hitUV), _SkinA, _SkinB, _SkinParams) * float3(0.85, 0.75, 0.55);
                     albedo = lerp(flesh, rindCol, rind);
                     rough = 0.42;
                     f0 = 0.03;
@@ -219,16 +296,68 @@ Shader "PumpkinCarving/PumpkinShell"
                 else
                 {
                     float4 skin = SAMPLE_TEXTURE2D(_SkinBake, sampler_SkinBake, uv);
-                    albedo = PC_SkinAlbedo(uv, i.groove, skin);
+                    albedo = PC_SkinAlbedoVar(uv, i.groove, skin, _SkinA, _SkinB, _SkinParams);
+                    float wart = PC_Wart(uv, _SkinParams.x);
+                    albedo = lerp(albedo, albedo * float3(1.05, 1.25, 0.6) + float3(0.04, 0.05, 0.0), saturate(wart * 1.4) * 0.7);
+                    rough = 0.42;
+                #if defined(_VOLUME) && !defined(_CHUNK)
+                    // A photo or pattern print laid on the skin.
+                    if (_PhotoSize.z > 0.001)
+                    {
+                        float theta = uv.y * PC_PI, thetaC = _PhotoParams.y * PC_PI;
+                        float st = max(sin(theta), 0.05);
+                        float du = uv.x - _PhotoParams.x; du -= round(du);
+                        float2 m = float2(du * PC_TWO_PI * _Shape.x * st, (thetaC - theta) * _Shape.w);
+                        float2 q = float2(_PhotoParams.z * m.x + _PhotoParams.w * m.y, -_PhotoParams.w * m.x + _PhotoParams.z * m.y);
+                        float2 puv = q / _PhotoSize.xy + 0.5;
+                        if (all(puv > 0.0) && all(puv < 1.0))
+                        {
+                            float4 ph = SAMPLE_TEXTURE2D(_PhotoTex, sampler_PhotoTex, puv);
+                            albedo = lerp(albedo, ph.rgb, ph.a * _PhotoSize.z);
+                        }
+                    }
+                    float4 mk = SAMPLE_TEXTURE2D(_CarveMarks, sampler_CarveMarks, uv);
+                    // Pounced stencil dots, then marker ink (a little glossy).
+                    float guide = saturate(mk.b * 1.4);
+                    albedo = lerp(albedo, float3(0.035, 0.018, 0.012), guide * 0.88);
+                    float ink = saturate(mk.r * 1.3);
+                    albedo = lerp(albedo, float3(0.018, 0.012, 0.03), ink * 0.94);
+                    rough = lerp(lerp(0.42, 0.65, guide), 0.22, ink);
+                    // Regions closed off by marker lines: marching dotted borders, glowing while a
+                    // tool is near that region.
+                    if (_Regions_TexelSize.z > 1.5)
+                    {
+                        float2 rt = _Regions_TexelSize.xy * 1.6;
+                        int c = PC_Region(uv);
+                        int l = PC_Region(uv - float2(rt.x, 0)), r2 = PC_Region(uv + float2(rt.x, 0));
+                        int dn = PC_Region(uv - float2(0, rt.y)), up = PC_Region(uv + float2(0, rt.y));
+                        int hi = max(max(max(l, r2), max(dn, up)), c);
+                        bool border = hi > 0 && (l != c || r2 != c || dn != c || up != c);
+                        if (border)
+                        {
+                            float a = frac((i.positionOS.x * 1.13 + i.positionOS.y + i.positionOS.z * 0.87) / 0.0065 - _RegionParams.z * 0.5);
+                            float dotMask = smoothstep(0.42, 0.5, a) * (1.0 - smoothstep(0.92, 1.0, a));
+                            bool glowing = _RegionParams.y > 0.01 && (c == (int)_RegionParams.x || l == (int)_RegionParams.x || r2 == (int)_RegionParams.x || up == (int)_RegionParams.x || dn == (int)_RegionParams.x);
+                            // Glowing: solid, brighter, mint; otherwise marching cream dots.
+                            float glowK = glowing ? _RegionParams.y : 0.0;
+                            float mark = lerp(dotMask, 1.0, glowK * 0.85);
+                            float3 dotCol = lerp(float3(0.95, 0.92, 0.85), float3(0.55, 1.0, 0.75), glowK);
+                            albedo = lerp(albedo, dotCol, mark * 0.9);
+                            emission += dotCol * mark * (0.06 + 1.6 * glowK);
+                        }
+                    }
+                #else
                     // Stencil transfer marks (pounced pin pricks + marker).
                     float guide = saturate(m0.b * 1.4);
                     albedo = lerp(albedo, float3(0.035, 0.018, 0.012), guide * 0.88);
                     rough = lerp(0.42, 0.65, guide);
+                #endif
                     f0 = 0.04;
                     wrap = 0.3;
                     ao = lerp(1.0, 0.5, smoothstep(0.45, 1.0, i.groove));
-                    Ns = PC_PerturbNormal(N, posWS, PC_SkinHeight(skin) * s);
-                    emission = candle * PC_ShellTransmission(0.0) * float3(1.0, 0.4, 0.08);
+                    Ns = PC_PerturbNormal(N, posWS, (PC_SkinHeight(skin) + sqrt(wart) * 0.0035) * s);
+                    rough = lerp(rough, 0.3, _SkinParams.w * 0.5);
+                    emission += candle * PC_ShellTransmission(0.0) * float3(1.0, 0.4, 0.08);
                 }
 
                 albedo *= _Tint.rgb;
@@ -262,7 +391,7 @@ Shader "PumpkinCarving/PumpkinShell"
             #pragma target 3.5
             #pragma vertex vertShadow
             #pragma fragment fragShadow
-            #pragma shader_feature_local _CHUNK
+            #pragma multi_compile_local _ _CHUNK
             #pragma multi_compile_instancing
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
 

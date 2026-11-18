@@ -15,7 +15,7 @@ namespace PumpkinCarving
     /// The main thread only queues GPU work; pixels come back asynchronously into native memory,
     /// and every encode, mesh build and file write runs on a worker:
     ///  - Photo: a 1600 x 1600 render, JPEG-encoded straight from the readback;
-    ///  - 360° GIF: 48 small renders orbiting the pumpkin, one every other frame, then palette,
+    ///  - 360° GIF: 72 small renders orbiting the pumpkin (25 fps), one every other frame, then palette,
     ///    dither and LZW (the panel preview plays the spin meanwhile);
     ///  - 3D model: the carve mask is read back and rebuilt into a textured ~100k-triangle GLB,
     ///    then shown spinning on the panel.
@@ -23,10 +23,11 @@ namespace PumpkinCarving
     /// </summary>
     public sealed class ShareController : MonoBehaviour
     {
-        public const int PhotoSize = 1600, GifSize = 400, GifFrames = 48, GifDelayCs = 7;
+        public const int PhotoSize = 1600, GifSize = 400, GifFrames = 72, GifDelayCs = 4;
 
         PumpkinApp m_App;
         PumpkinPhotographer m_Photographer;
+        public PumpkinPhotographer Photographer => m_Photographer;
 
         bool m_Busy;
 
@@ -41,7 +42,7 @@ namespace PumpkinCarving
             }
         }
         /// <summary>Status line in English (translated by the panel); <see cref="StatusArg"/> fills its {0}.</summary>
-        public string Status { get; private set; } = "Save your pumpkin to the headset's Files app.";
+        public string Status { get; private set; } = "";
         public string StatusArg { get; private set; } = "";
         public bool LastFailed { get; private set; }
         /// <summary>What the preview frame shows (the last photo, or the GIF's frames in turn).</summary>
@@ -155,21 +156,25 @@ namespace PumpkinCarving
         IEnumerator Gif()
         {
             Busy = true;
-            m_PlayGif = true;
+            // While filming, the preview shows each frame as it's taken; then it plays the spin.
+            m_PlayGif = false;
             m_Photographer.Prepare();
             var msaa = Target(GifSize, 4);
             var flat = Target(GifSize, 1);
             var pixels = new NativeArray<byte>[GifFrames];
             int pending = GifFrames, failed = 0;
+            // Every frame goes to the preview too, so it plays as smoothly as the GIF itself.
             if (m_GifPreview.Count == 0)
-                for (int i = 0; i < GifFrames / 4; i++) m_GifPreview.Add(Keep(160));
+                for (int i = 0; i < GifFrames; i++) m_GifPreview.Add(Keep(200));
+            m_GifClock = 0f;
             for (int i = 0; i < GifFrames; i++)
             {
                 SetStatus("Filming a spin... {0}", $"{Mathf.RoundToInt(i * 100f / GifFrames)}%");
                 var pose = m_Photographer.Frame(i * 360f / GifFrames, out float fov);
                 m_Photographer.Render(msaa, pose, fov);
                 Graphics.Blit(msaa, flat);
-                if (i % 4 == 0) Graphics.Blit(flat, m_GifPreview[i / 4]);
+                Graphics.Blit(flat, m_GifPreview[i]);
+                Preview = m_GifPreview[i];
                 pixels[i] = new NativeArray<byte>(GifSize * GifSize * 4, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
                 AsyncGPUReadback.RequestIntoNativeArray(ref pixels[i], flat, 0, TextureFormat.RGBA32, req =>
                 {
@@ -181,6 +186,8 @@ namespace PumpkinCarving
                 yield return null;
             }
             while (pending > 0) yield return null;
+            m_PlayGif = true;
+            m_GifClock = 0f;
             RenderTexture.ReleaseTemporary(msaa);
             RenderTexture.ReleaseTemporary(flat);
             AudioDirector.Instance?.PlayUI(Sfx.Shutter, 1.15f, 0.5f);
@@ -304,7 +311,7 @@ namespace PumpkinCarving
             if (m_PlayGif && m_GifPreview.Count > 0)
             {
                 m_GifClock += Time.deltaTime;
-                int frame = (int)(m_GifClock / (GifDelayCs * 0.04f)) % m_GifPreview.Count;
+                int frame = (int)(m_GifClock / (GifDelayCs * 0.01f)) % m_GifPreview.Count;
                 Preview = m_GifPreview[frame];
             }
         }

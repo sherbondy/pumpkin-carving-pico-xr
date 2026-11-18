@@ -10,6 +10,7 @@ namespace PumpkinCarving
     /// runtime's pinch selects, so "look + pinch" works with either hand. Without eye tracking (or
     /// with the emulator's simulated eye-hand input) the hand's own aim ray is used.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public sealed class InputHub : MonoBehaviour
     {
         public static InputHub Instance { get; private set; }
@@ -27,6 +28,9 @@ namespace PumpkinCarving
         public Pointer Scripted { get; set; }
         public bool MouseEnabled { get; set; }
         public float MaxRayDistance = 12f;
+
+        /// <summary>Asked before routing each pointer: true while it holds something (see ToolRack).</summary>
+        public System.Func<Pointer, bool> GrabClaim;
 
         /// <summary>Called by touchables (pumpkin, UI) to report proximity of a tip; suppresses indirect select.</summary>
         public System.Func<Vector3, bool> IsNearTouchable;
@@ -54,7 +58,16 @@ namespace PumpkinCarving
             UpdateHands();
             UpdateControllers();
             UpdateMouse();
-            foreach (var p in All) Route(p);
+            foreach (var p in All)
+            {
+                // A hand or controller holding a tool: its pinch/grip belongs to the tool, not the UI.
+                if (GrabClaim != null && p.Active && GrabClaim(p))
+                {
+                    ReleaseAll(p);
+                    continue;
+                }
+                Route(p);
+            }
         }
 
         void UpdateHands()
@@ -91,7 +104,9 @@ namespace PumpkinCarving
             bool pinch = h.Pinching && (!p.NearTouch || p.Select);
             p.SetSelect(pinch);
             p.SelectStrength = h.PinchStrength;
-            p.SetGrab(false);
+            p.SetGrab(h.GrabPinching);
+            p.GrabPoint = h.PinchPoint;
+            p.GrabRotation = h.Rotations[(int)HandJointId.Palm];
         }
 
         void UpdateControllers()
@@ -121,6 +136,8 @@ namespace PumpkinCarving
             p.SetSelect(p.Select ? c.Trigger > 0.35f : c.Trigger > 0.6f);
             p.SelectStrength = c.Trigger;
             p.SetGrab(p.Grab ? c.Grip > 0.35f : c.Grip > 0.6f);
+            p.GrabPoint = c.Position + p.TipForward * 0.02f;
+            p.GrabRotation = c.Rotation;
         }
 
         void UpdateMouse()
@@ -135,6 +152,10 @@ namespace PumpkinCarving
                 Mouse.HasTip = Scripted.HasTip;
                 Mouse.Tip = Scripted.Tip;
                 Mouse.TipForward = Scripted.TipForward;
+                Mouse.TipUp = Scripted.TipUp;
+                Mouse.SetGrab(Scripted.Grab);
+                Mouse.GrabPoint = Scripted.GrabPoint;
+                Mouse.GrabRotation = Scripted.GrabRotation;
                 return;
             }
             var mouse = UnityEngine.InputSystem.Mouse.current;

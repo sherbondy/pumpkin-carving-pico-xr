@@ -33,9 +33,10 @@ namespace PumpkinCarving
         public Texture StaticMask { get; set; }
 
         MeshRenderer m_Outer, m_Inner, m_Stem;
+        PumpkinCarver m_Carver;
         MaterialPropertyBlock m_Mpb;
         Mesh m_OuterMesh, m_InnerMesh, m_StemMesh;
-        static Material s_Shell, s_Flesh, s_Stem;
+        static Material s_Shell, s_Flesh, s_Stem, s_ShellVol, s_FleshVol;
 
         static readonly int k_CarveMask = Shader.PropertyToID("_CarveMask");
         static readonly int k_SkinBake = Shader.PropertyToID("_SkinBake");
@@ -53,6 +54,44 @@ namespace PumpkinCarving
         public static Material ShellMaterial => s_Shell != null ? s_Shell : s_Shell = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinShell", "PumpkinShell");
         public static Material FleshMaterial => s_Flesh != null ? s_Flesh : s_Flesh = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinFlesh", "PumpkinFlesh");
         public static Material StemMaterial => s_Stem != null ? s_Stem : s_Stem = PumpkinAssets.NewMaterial("PumpkinCarving/PumpkinStem", "PumpkinStem");
+        /// <summary>Carvable pumpkins render their wall from the 3D carve volume.</summary>
+        static Material ShellVolumeMaterial => s_ShellVol != null ? s_ShellVol : s_ShellVol = VolumeVariant("PumpkinCarving/PumpkinShell", "PumpkinShellVolume");
+        static Material FleshVolumeMaterial => s_FleshVol != null ? s_FleshVol : s_FleshVol = VolumeVariant("PumpkinCarving/PumpkinFlesh", "PumpkinFleshVolume");
+
+        static Material VolumeVariant(string shader, string name)
+        {
+            var m = PumpkinAssets.NewMaterial(shader, name);
+            m.EnableKeyword("_VOLUME");
+            m.SetFloat("_Volume", 1f);
+            return m;
+        }
+
+        // Region highlight, lid and photo print state (carvable pumpkins).
+        public Texture Regions { get; set; }
+        public int GlowRegion { get; set; }
+        public float GlowAmount { get; set; }
+        Texture2D m_LidMask;
+        Texture m_PrintTex;
+        Vector4 m_PrintParams, m_PrintSize;
+        /// <summary>Skin colours of this variety (see PumpkinVariety).</summary>
+        public Vector4 SkinA, SkinB, SkinParams;
+        public PumpkinKind Kind { get; set; }
+
+        static readonly int k_CarveVol = Shader.PropertyToID("_CarveVol");
+        static readonly int k_CarveMarks = Shader.PropertyToID("_CarveMarks");
+        static readonly int k_Regions = Shader.PropertyToID("_Regions");
+        static readonly int k_RegionsTexel = Shader.PropertyToID("_Regions_TexelSize");
+        static readonly int k_MaskTexel = Shader.PropertyToID("_CarveMask_TexelSize");
+        static readonly int k_RegionParams = Shader.PropertyToID("_RegionParams");
+        static readonly int k_LidMask = Shader.PropertyToID("_LidMask");
+        static readonly int k_LidSeated = Shader.PropertyToID("_LidSeated");
+        static readonly int k_PhotoTex = Shader.PropertyToID("_PhotoTex");
+        static readonly int k_PhotoParams = Shader.PropertyToID("_PhotoParams");
+        static readonly int k_PhotoSize = Shader.PropertyToID("_PhotoSize");
+        static readonly int k_VolDims = Shader.PropertyToID("_VolDims");
+        static readonly int k_SkinA = Shader.PropertyToID("_SkinA");
+        static readonly int k_SkinB = Shader.PropertyToID("_SkinB");
+        static readonly int k_SkinParams = Shader.PropertyToID("_SkinParams");
 
         public static Pumpkin Create(string name, PumpkinParams p, bool carvable, int detail, Transform parent = null)
         {
@@ -73,7 +112,7 @@ namespace PumpkinCarving
             int segV = detail >= 2 ? 96 : detail == 1 ? 48 : 24;
 
             m_OuterMesh = PumpkinMeshBuilder.BuildShell(Shape, segU, segV, false);
-            m_Outer = MakePart("Outer", m_OuterMesh, ShellMaterial, transform);
+            m_Outer = MakePart("Outer", m_OuterMesh, carvable ? ShellVolumeMaterial : ShellMaterial, transform);
             // Fine meridian streaks need ~2 texels per stripe on a carving pumpkin seen up close.
             ProceduralBake.Release(SkinBake);
             SkinBake = carvable ? ProceduralBake.Skin(m_OuterMesh, Variant, 2048, 512)
@@ -83,7 +122,7 @@ namespace PumpkinCarving
             if (carvable || detail >= 1)
             {
                 m_InnerMesh = PumpkinMeshBuilder.BuildShell(Shape, segU / 2, segV / 2, true);
-                m_Inner = MakePart("Inner", m_InnerMesh, FleshMaterial, transform);
+                m_Inner = MakePart("Inner", m_InnerMesh, carvable ? FleshVolumeMaterial : FleshMaterial, transform);
                 m_Inner.shadowCastingMode = ShadowCastingMode.Off;
             }
 
@@ -152,9 +191,61 @@ namespace PumpkinCarving
             m_Mpb.SetColor(k_CandleColor, Candle != null ? Candle.LightColor : Color.black);
             m_Mpb.SetFloat(k_Variant, Variant);
             m_Mpb.SetFloat(k_Reveal, RevealAffected ? 1f : 0f);
+            m_Mpb.SetVector(k_SkinA, SkinA);
+            m_Mpb.SetVector(k_SkinB, SkinB);
+            m_Mpb.SetVector(k_SkinParams, SkinParams);
+            var mask = CurrentMask;
+            m_Mpb.SetVector(k_MaskTexel, new Vector4(1f / mask.width, 1f / mask.height, mask.width, mask.height));
+            if (Canvas != null)
+            {
+                m_Mpb.SetTexture(k_CarveVol, Canvas.Volume.Render);
+                m_Mpb.SetTexture(k_CarveMarks, Canvas.Marks);
+                m_Mpb.SetVector(k_VolDims, new Vector4(CarveVolume.W, CarveVolume.H, CarveVolume.D, 0f));
+                var regions = Regions != null ? Regions : Texture2D.blackTexture;
+                m_Mpb.SetTexture(k_Regions, regions);
+                m_Mpb.SetVector(k_RegionsTexel, new Vector4(1f / regions.width, 1f / regions.height, regions.width, regions.height));
+                m_Mpb.SetVector(k_RegionParams, new Vector4(GlowRegion, GlowAmount, Time.time, 0f));
+                m_Mpb.SetTexture(k_LidMask, m_LidMask != null ? (Texture)m_LidMask : Texture2D.blackTexture);
+                var carver = m_Carver != null ? m_Carver : m_Carver = GetComponent<PumpkinCarver>();
+                m_Mpb.SetFloat(k_LidSeated, m_LidMask != null && carver != null && carver.Lid != null && carver.LidOn ? 1f : 0f);
+                m_Mpb.SetTexture(k_PhotoTex, m_PrintTex != null ? m_PrintTex : Texture2D.blackTexture);
+                m_Mpb.SetVector(k_PhotoParams, m_PrintParams);
+                m_Mpb.SetVector(k_PhotoSize, m_PrintTex != null ? m_PrintSize : Vector4.zero);
+            }
             if (m_Outer != null) m_Outer.SetPropertyBlock(m_Mpb);
             if (m_Inner != null) m_Inner.SetPropertyBlock(m_Mpb);
             if (m_Stem != null) m_Stem.SetPropertyBlock(m_Mpb);
+        }
+
+        /// <summary>Marks the lid's patch of the shell (dilated a cell), hidden while the lid sits on it.</summary>
+        public void SetLidMask(Island lid, int w, int h)
+        {
+            if (m_LidMask != null) ObjectUtil.SafeDestroy(m_LidMask);
+            m_LidMask = null;
+            if (lid == null) return;
+            var px = new byte[w * h];
+            foreach (int packed in lid.Pixels)
+            {
+                int x = packed % (w * 2) % w, y = packed / (w * 2);
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int yy = y + dy;
+                    if (yy < 0 || yy >= h) continue;
+                    px[yy * w + (x + dx + w) % w] = 255;
+                }
+            }
+            m_LidMask = new Texture2D(w, h, TextureFormat.R8, false, true) { filterMode = FilterMode.Point, wrapModeU = TextureWrapMode.Repeat, wrapModeV = TextureWrapMode.Clamp };
+            m_LidMask.SetPixelData(px, 0);
+            m_LidMask.Apply(false, true);
+        }
+
+        /// <summary>Lays a picture on the skin like a paper print (null removes it).</summary>
+        public void SetPrint(Texture tex, Vector2 centerUV, float rotation, Vector2 size, float opacity)
+        {
+            m_PrintTex = tex;
+            m_PrintParams = new Vector4(centerUV.x, centerUV.y, Mathf.Cos(rotation), Mathf.Sin(rotation));
+            m_PrintSize = new Vector4(size.x, size.y, opacity, 0f);
         }
 
         // ---- Geometry queries ---------------------------------------------------------------------
@@ -213,6 +304,7 @@ namespace PumpkinCarving
         {
             All.Remove(this);
             Canvas?.Dispose();
+            if (m_LidMask != null) ObjectUtil.SafeDestroy(m_LidMask);
             ProceduralBake.Release(SkinBake);
             ObjectUtil.SafeDestroy(m_OuterMesh);
             ObjectUtil.SafeDestroy(m_InnerMesh);

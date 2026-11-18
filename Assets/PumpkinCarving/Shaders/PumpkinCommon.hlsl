@@ -254,6 +254,39 @@ float3 PC_SkinAlbedo(float2 uv, float groove, float4 bake)
     return col;
 }
 
+// Skin of a pumpkin variety: skinA/skinB main and shade colours (a = 0: classic orange),
+// prm x warts, y pale lobe stripes, z groove darkening.
+float3 PC_SkinAlbedoVar(float2 uv, float groove, float4 bake, float4 skinA, float4 skinB, float4 prm)
+{
+    if (skinA.a < 0.5) return PC_SkinAlbedo(uv, groove, bake);
+    float3 col = lerp(skinB.rgb, skinA.rgb, saturate(0.3 + bake.x * 1.1));
+    col = lerp(col, min(skinA.rgb * 1.3, 1.0), prm.y * (1.0 - smoothstep(0.0, 0.4, groove)) * 0.5);
+    col = lerp(col, col * float3(0.62, 0.52, 0.45), smoothstep(0.45, 1.0, groove) * 0.75 * prm.z);
+    col *= 1.0 + (bake.w - 0.5) * 0.10;
+    float top = smoothstep(0.17, 0.03, uv.y);
+    float3 stemTone = lerp(float3(0.20, 0.17, 0.05), float3(0.42, 0.30, 0.08), bake.z);
+    col = lerp(col, stemTone, top * 0.8);
+    float bot = smoothstep(0.88, 0.99, uv.y);
+    col = lerp(col, float3(0.45, 0.33, 0.12), bot * 0.8);
+    col = lerp(col, col * float3(0.75, 0.68, 0.55), smoothstep(0.58, 0.72, bake.y) * 0.4);
+    return col;
+}
+
+// Warts (0..1 cone per wart), scattered over the skin of warty varieties.
+float PC_Wart(float2 uv, float amount)
+{
+    if (amount <= 0.0) return 0.0;
+    float2 g = float2(uv.x * 95.0, uv.y * 42.0);
+    float2 cell = floor(g);
+    float2 f = frac(g) - 0.5;
+    float h = PC_Hash12(cell);
+    float2 off = (PC_Hash22(cell + 7.0) - 0.5) * 0.5;
+    float r = length(f - off);
+    float size = 0.18 + 0.26 * PC_Hash12(cell + 3.1);
+    float on = step(1.0 - amount * 0.38, h) * (1.0 - smoothstep(0.55, 0.9, abs(uv.y - 0.5) * 2.0));
+    return on * saturate(1.0 - r / size);
+}
+
 // Micro height used for bump mapping (meters, tiny).
 float PC_SkinHeight(float4 bake)
 {

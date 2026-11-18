@@ -73,6 +73,12 @@ namespace PumpkinCarving
             float full = stride * stride;
             var field = new float[gw * gh];
             for (int i = 0; i < field.Length; i++) field[i] = Mathf.Clamp01(counts[i] / full);
+            // Smooth the coverage so the outline follows the cut rather than the grid's staircase.
+            if (stride <= 2)
+            {
+                field = Smooth(field, gw, gh, fullRing);
+                field = Smooth(field, gw, gh, fullRing);
+            }
 
             var data = new ChunkData { IsLid = isl.TouchesTop };
             float T = shape.Thickness;
@@ -226,6 +232,27 @@ namespace PumpkinCarving
                 data.OutwardNormal = ApproxNormal(data.Centroid);
             }
             return data;
+        }
+
+        /// <summary>One [1 2 1] binomial pass in each direction (wrapping round for a full ring).</summary>
+        static float[] Smooth(float[] f, int w, int h, bool wrap)
+        {
+            var tmp = new float[f.Length];
+            var outF = new float[f.Length];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int xl = x - 1, xr = x + 1;
+                if (wrap) { xl = (xl + w) % w; xr %= w; } else { xl = Mathf.Max(xl, 0); xr = Mathf.Min(xr, w - 1); }
+                tmp[y * w + x] = (f[y * w + xl] + 2f * f[y * w + x] + f[y * w + xr]) * 0.25f;
+            }
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int yd = Mathf.Max(y - 1, 0), yu = Mathf.Min(y + 1, h - 1);
+                outF[y * w + x] = (tmp[yd * w + x] + 2f * tmp[y * w + x] + tmp[yu * w + x]) * 0.25f;
+            }
+            return outF;
         }
 
         static float SampleField(float[] field, int gw, int gh, Vector2 g)

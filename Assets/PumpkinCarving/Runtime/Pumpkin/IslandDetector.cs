@@ -95,7 +95,7 @@ namespace PumpkinCarving
             return result;
         }
 
-        static void Finalise(Island isl, int w, int h)
+        public static void Finalise(Island isl, int w, int h)
         {
             // Detect seam crossing: pixels near both ends of the row range.
             bool left = false, right = false;
@@ -118,6 +118,92 @@ namespace PumpkinCarving
                 sx += x; sy += y;
             }
             isl.CenterUV = new Vector2((float)(sx / isl.Pixels.Count + 0.5) / w, (float)(sy / isl.Pixels.Count + 0.5) / h);
+        }
+
+        /// <summary>Result of a 3D search: per-cell labels (0 open, 1 body, 2 cut free) and the pieces.</summary>
+        public sealed class VolumeResult
+        {
+            public byte[] Labels;
+            /// <summary>Each cut-free piece projected onto the shell (for building its chunk).</summary>
+            public readonly List<Island> Pieces = new List<Island>();
+            public int Components;
+        }
+
+        /// <summary>
+        /// Finds pieces of the wall that cuts have separated from the pumpkin, in 3D, so a slanted cut
+        /// frees a piece just as well as a straight one. <paramref name="cells"/> holds w x h x d solid
+        /// flags (x fastest). 6-connected; wraps around u; each pole row is one point.
+        /// </summary>
+        public static VolumeResult FindInVolume(float[] cells, int w, int h, int d, int minCells = 6)
+        {
+            int n = w * h * d, plane = w * h;
+            var comp = new int[n];
+            var sizes = new List<int> { 0 };
+            var queue = new Queue<int>(8192);
+            int next = 1;
+            bool Solid(int i) => cells[i] > 0.5f;
+            for (int start = 0; start < n; start++)
+            {
+                if (comp[start] != 0 || !Solid(start)) continue;
+                int id = next++;
+                int count = 0;
+                comp[start] = id;
+                queue.Enqueue(start);
+                while (queue.Count > 0)
+                {
+                    int i = queue.Dequeue();
+                    count++;
+                    int z = i / plane, r = i - z * plane, y = r / w, x = r - y * w;
+                    void Visit(int vx, int vy, int vz)
+                    {
+                        if (vy < 0 || vy >= h || vz < 0 || vz >= d) return;
+                        vx = (vx % w + w) % w;
+                        int j = vz * plane + vy * w + vx;
+                        if (comp[j] != 0 || !Solid(j)) return;
+                        comp[j] = id;
+                        queue.Enqueue(j);
+                    }
+                    Visit(x + 1, y, z); Visit(x - 1, y, z);
+                    Visit(x, y + 1, z); Visit(x, y - 1, z);
+                    Visit(x, y, z + 1); Visit(x, y, z - 1);
+                    if (y == 0 || y == h - 1)
+                        for (int k = 0; k < w; k += 8) Visit(k, y, z);
+                }
+                sizes.Add(count);
+            }
+            var result = new VolumeResult { Labels = new byte[n], Components = next - 1 };
+            if (next <= 2)
+            {
+                for (int i = 0; i < n; i++) result.Labels[i] = (byte)(comp[i] != 0 ? 1 : 0);
+                return result;
+            }
+            int main = 1;
+            for (int c = 2; c < next; c++) if (sizes[c] > sizes[main]) main = c;
+            var projections = new Dictionary<int, HashSet<int>>();
+            for (int i = 0; i < n; i++)
+            {
+                int c = comp[i];
+                if (c == 0) continue;
+                if (c == main) { result.Labels[i] = 1; continue; }
+                result.Labels[i] = 2;
+                if (sizes[c] < minCells) continue; // crumbs just vanish
+                if (!projections.TryGetValue(c, out var set)) projections[c] = set = new HashSet<int>();
+                set.Add(i % plane);
+            }
+            foreach (var kv in projections)
+            {
+                var isl = new Island { Id = kv.Key, Pixels = new List<int>(kv.Value), MinX = int.MaxValue, MinY = int.MaxValue, MaxX = int.MinValue, MaxY = int.MinValue };
+                foreach (int px in isl.Pixels)
+                {
+                    int y = px / w;
+                    if (y == 0) isl.TouchesTop = true;
+                    if (y == h - 1) isl.TouchesBottom = true;
+                }
+                isl.Count = isl.Pixels.Count;
+                Finalise(isl, w, h);
+                result.Pieces.Add(isl);
+            }
+            return result;
         }
 
         /// <summary>Rasterises islands into a full-size R8 texture for stamping into the cut channel.</summary>

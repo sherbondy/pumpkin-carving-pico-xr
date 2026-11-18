@@ -22,7 +22,7 @@ namespace PumpkinCarving
         const float TabY = Height / 2f - 0.088f, TabH = 0.028f;
         /// <summary>Lower edge of the tab row; page content starts below it.</summary>
         const float TabsBottom = TabY - TabH / 2f;
-        public enum Tab { Carve, Stencils, Light, World, Share }
+        public enum Tab { Carve, Stencils, Light, World, Share, Library }
 
         PumpkinApp m_App;
         Tab m_Tab = Tab.Carve;
@@ -36,6 +36,7 @@ namespace PumpkinCarving
         readonly List<UIButton3D> m_StencilCards = new List<UIButton3D>();
         readonly List<UIButton3D> m_FlameButtons = new List<UIButton3D>();
         GameObject m_DepthRow, m_StampRow;
+        UIButton3D m_SpiderButton, m_RotateButton, m_PhotoButton2;
         UIButton3D m_LightButton, m_NightButton, m_WorldNightButton, m_MusicButton, m_SoundsButton, m_RoomButton, m_HollowButton, m_DecorButton, m_LangButton, m_PlaceButton, m_AutoButton, m_ClearButton, m_UndoButton;
         TextMeshPro m_Hint, m_SizeLabel, m_DepthLabel, m_StencilStatus;
         string m_HintOverride;
@@ -56,6 +57,12 @@ namespace PumpkinCarving
             go.transform.SetParent(parent, false);
             var p = go.AddComponent<CarvingPanel>();
             p.m_App = app;
+            app.PumpkinSwitched += () =>
+            {
+                p.m_SelectedStencil = -1;
+                p.m_PhotoPick = -1;
+                if (p.m_StencilCards.Count > 0) p.RefreshStencils();
+            };
             p.Construct();
             return p;
         }
@@ -83,8 +90,6 @@ namespace PumpkinCarving
             title.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.12f, Height / 2f - 0.03f, 0f);
             title.outlineWidth = 0.15f;
             title.outlineColor = new Color32(40, 8, 0, 255);
-            var subtitle = UIText.Make(transform, "Halloween Pumpkin Studio", 0.0085f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.2f);
-            subtitle.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.1f, Height / 2f - 0.054f, 0f);
 
             m_Hint = UIText.Make(transform, "", 0.0085f, UITheme.Text, false, TextAlignmentOptions.Right, 0.17f);
             m_Hint.transform.localPosition = new Vector3(Width / 2f - 0.095f, Height / 2f - 0.036f, 0f);
@@ -92,25 +97,36 @@ namespace PumpkinCarving
             m_Hint.rectTransform.sizeDelta = new Vector2(0.17f, 0.04f);
 
             // Tabs
-            var tabs = new[] { (Tab.Carve, "Carve", "pumpkin"), (Tab.Stencils, "Stencils", "sparkle"), (Tab.Light, "Light", "flame"), (Tab.World, "World", "portal"), (Tab.Share, "Share", "camera") };
+            var tabs = new[] { (Tab.Carve, "Carve", "pumpkin"), (Tab.Stencils, "Stencils", "sparkle"), (Tab.Light, "Light", "flame"), (Tab.World, "World", "portal"), (Tab.Share, "Share", "camera"), (Tab.Library, "Library", "library") };
             const float tabGap = 0.005f;
             float tabW = (Width - 0.024f - tabGap * (tabs.Length - 1)) / tabs.Length, tabY = TabY;
             for (int i = 0; i < tabs.Length; i++)
             {
                 var (tab, label, icon) = tabs[i];
-                var b = UIButton3D.Create(transform, label, new Vector2(tabW, TabH), label, IconFactory.Get(icon), 0.0105f, true);
+                var b = UIButton3D.Create(transform, label, new Vector2(tabW, TabH), label, null, 0.0105f);
                 b.transform.localPosition = new Vector3(-Width / 2f + 0.012f + tabW / 2f + i * (tabW + tabGap), tabY, 0f);
                 b.OnClick = () => ShowTab(tab);
                 m_TabButtons[tab] = b;
             }
+            UniformTabLabels();
+            Loc.OnChanged(this, UniformTabLabels);
 
             BuildCarvePage();
             BuildStencilPage();
             BuildLightPage();
             BuildWorldPage();
             BuildSharePage();
+            BuildLibraryPage();
             BuildFooter();
             ShowTab(Tab.Carve);
+        }
+
+        /// <summary>All tab labels at the size of the one that had to shrink most.</summary>
+        void UniformTabLabels()
+        {
+            float min = float.MaxValue;
+            foreach (var b in m_TabButtons.Values) min = Mathf.Min(min, b.LabelFontSize);
+            foreach (var b in m_TabButtons.Values) b.LimitLabelSize(min);
         }
 
         GameObject Page(Tab t)
@@ -128,15 +144,19 @@ namespace PumpkinCarving
             return t;
         }
 
+        UIButton3D m_FingertipButton, m_ReturnButton, m_ClearInkButton;
+
         void BuildCarvePage()
         {
             var page = Page(Tab.Carve).transform;
-            float bw = 0.058f, bh = 0.07f, y = 0.018f;
-            for (int i = 0; i < CarveTools.All.Length; i++)
+            int n = CarveTools.All.Length;
+            const float gap = 0.005f;
+            float bw = (Width - 0.028f - gap * (n - 1)) / n, bh = 0.07f, y = 0.018f;
+            for (int i = 0; i < n; i++)
             {
                 var spec = CarveTools.All[i];
-                var b = UIButton3D.Create(page, spec.Name, new Vector2(bw, bh), spec.Name, null, 0.0095f);
-                b.transform.localPosition = new Vector3(-Width / 2f + 0.014f + bw / 2f + i * (bw + 0.006f), y, 0f);
+                var b = UIButton3D.Create(page, spec.Name, new Vector2(bw, bh), spec.Name, null, 0.0085f);
+                b.transform.localPosition = new Vector3(-Width / 2f + 0.014f + bw / 2f + i * (bw + gap), y, 0f);
                 b.Label.transform.localPosition = new Vector3(0, -bh * 0.36f, -0.0015f);
                 var tool = spec.Id;
                 b.OnClick = () => SelectTool(tool);
@@ -147,13 +167,13 @@ namespace PumpkinCarving
                 {
                     model.transform.localPosition = new Vector3(0f, 0.012f, -0.006f);
                     model.transform.localRotation = Quaternion.identity;
-                    model.transform.localScale = Vector3.one * 0.72f;
+                    model.transform.localScale = Vector3.one * 0.6f;
                 }
                 else
                 {
-                    model.transform.localPosition = new Vector3(0.017f, 0.028f, -0.008f);
+                    model.transform.localPosition = new Vector3(0.015f, 0.028f, -0.008f);
                     model.transform.localRotation = Quaternion.LookRotation(new Vector3(1f, 1f, 0f).normalized, new Vector3(-1f, 1f, 0f).normalized);
-                    model.transform.localScale = Vector3.one * 0.29f;
+                    model.transform.localScale = Vector3.one * 0.25f;
                 }
                 foreach (var r in model.GetComponentsInChildren<Renderer>())
                 {
@@ -168,28 +188,24 @@ namespace PumpkinCarving
             }
 
             float rowY = -0.052f;
-            m_SizeLabel = SmallLabel(page, "Size", -Width / 2f + 0.016f, rowY, 0.04f);
             string[] sizes = { "S", "M", "L" };
-            float[] scales = { 0.65f, 1f, 1.6f };
             for (int i = 0; i < 3; i++)
             {
                 var b = UIButton3D.Create(page, "Size" + sizes[i], new Vector2(0.03f, 0.026f), sizes[i], null, 0.011f);
-                b.transform.localPosition = new Vector3(-Width / 2f + 0.07f + i * 0.034f, rowY, 0f);
-                float s = scales[i];
-                int idx = i;
-                b.OnClick = () => { m_App.Carving.SizeScale = s; RefreshCarve(); };
+                b.transform.localPosition = new Vector3(-Width / 2f + 0.03f + i * 0.034f, rowY, 0f);
+                float sc = CarveTools.Sizes[i];
+                b.OnClick = () => { m_App.Carving.SizeScale = sc; RefreshCarve(); };
                 m_SizeButtons.Add(b);
             }
 
             m_DepthRow = new GameObject("DepthRow");
             m_DepthRow.transform.SetParent(page, false);
-            m_DepthLabel = SmallLabel(m_DepthRow.transform, "Depth", -0.02f, rowY, 0.045f);
             string[] depths = { "Shallow", "Medium", "Deep" };
             float[] dv = { 0.35f, 0.6f, 0.82f };
             for (int i = 0; i < 3; i++)
             {
-                var b = UIButton3D.Create(m_DepthRow.transform, depths[i], new Vector2(0.046f, 0.026f), depths[i], null, 0.0085f);
-                b.transform.localPosition = new Vector3(0.05f + i * 0.05f, rowY, 0f);
+                var b = UIButton3D.Create(m_DepthRow.transform, depths[i], new Vector2(0.05f, 0.026f), depths[i], null, 0.0085f);
+                b.transform.localPosition = new Vector3(-0.012f + i * 0.054f, rowY, 0f);
                 float d = dv[i];
                 b.OnClick = () => { m_App.Carving.GougeDepth = d; RefreshCarve(); };
                 m_DepthButtons.Add(b);
@@ -197,26 +213,28 @@ namespace PumpkinCarving
 
             m_StampRow = new GameObject("StampRow");
             m_StampRow.transform.SetParent(page, false);
-            string[] stampIcons = { "sparkle", "moon", "bat", "heart", "ghost", "sparkle" };
             for (int i = 0; i < CarveTools.StampNames.Length; i++)
             {
                 var shape = (StampShape)i;
                 var icon = StampIcon(shape);
                 var b = UIButton3D.Create(m_StampRow.transform, CarveTools.StampNames[i], new Vector2(0.028f, 0.028f), null, icon);
-                b.transform.localPosition = new Vector3(-0.012f + i * 0.032f, rowY, 0f);
+                b.transform.localPosition = new Vector3(-0.024f + i * 0.032f, rowY, 0f);
                 b.OnClick = () => { m_App.Carving.SelectStamp(shape); RefreshCarve(); };
                 m_StampButtons.Add(b);
             }
 
-            // Spin the turntable.
-            var spinL = UIButton3D.Create(page, "SpinLeft", new Vector2(0.075f, 0.026f), "Spin", IconFactory.Get("spinL"), 0.0095f, true);
-            spinL.transform.localPosition = new Vector3(-Width / 2f + 0.054f, -0.096f, 0f);
-            spinL.OnClick = () => m_App.Bench.Nudge(-140f);
-            var spinR = UIButton3D.Create(page, "SpinRight", new Vector2(0.075f, 0.026f), "Spin", IconFactory.Get("spinR"), 0.0095f, true, true);
-            spinR.transform.localPosition = new Vector3(-Width / 2f + 0.135f, -0.096f, 0f);
-            spinR.OnClick = () => m_App.Bench.Nudge(140f);
-            var tip = UIText.Make(page, "Grab the wooden turntable to spin it", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.CaplineLeft, 0.2f);
-            tip.transform.localPosition = new Vector3(0.085f, -0.096f, 0f);
+            m_ClearInkButton = UIButton3D.Create(page, "ClearInk", new Vector2(0.1f, 0.026f), "Clear ink", IconFactory.Get("trash"), 0.0095f, true);
+            m_ClearInkButton.transform.localPosition = new Vector3(0.02f, rowY, 0f);
+            m_ClearInkButton.OnClick = () => m_App.Carving.ClearInk();
+
+            // How the tools are held: floating (picked up from the rack) or on your fingertip.
+            m_FingertipButton = UIButton3D.Create(page, "Fingertip", new Vector2(0.13f, 0.03f), "Fingertip", IconFactory.Get("hand"), 0.0105f, true);
+            m_FingertipButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.065f, -0.094f, 0f);
+            m_FingertipButton.OnClick = () => { m_App.SetFingertipTools(!m_App.Carving.FingertipTools); RefreshCarve(); };
+            m_FingertipButton.AddSwitch();
+            m_ReturnButton = UIButton3D.Create(page, "ReturnTools", new Vector2(0.11f, 0.03f), "Tidy up", IconFactory.Get("undo"), 0.0105f, true);
+            m_ReturnButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.13f + 0.008f + 0.055f, -0.094f, 0f);
+            m_ReturnButton.OnClick = () => m_App.Rack?.ReturnAll();
         }
 
         static Texture2D StampIcon(StampShape s)
@@ -282,12 +300,113 @@ namespace PumpkinCarving
             m_AutoButton = UIButton3D.Create(page, "AutoCarve", new Vector2(0.112f, 0.03f), "Auto-Carve!", IconFactory.Get("sparkle"), 0.011f, true);
             m_AutoButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.056f, -Height / 2f + 0.022f, 0f);
             m_AutoButton.OnClick = () => m_App.AutoCarveCurrent();
-            m_ClearButton = UIButton3D.Create(page, "ClearPattern", new Vector2(0.082f, 0.03f), "Clear marks", null, 0.0095f);
-            m_ClearButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.112f + 0.008f + 0.041f, -Height / 2f + 0.022f, 0f);
-            m_ClearButton.OnClick = () => m_App.ClearPattern();
-            m_StencilStatus = UIText.Make(page, "Pick a pattern to transfer it onto your pumpkin.", 0.0085f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.37f);
-            m_StencilStatus.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.185f, -0.106f, 0f);
+            m_RotateButton = UIButton3D.Create(page, "RotateStencil", new Vector2(0.03f, 0.03f), null, IconFactory.Get("rotate"));
+            m_RotateButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.112f + 0.008f + 0.015f, -Height / 2f + 0.022f, 0f);
+            m_RotateButton.OnClick = () => m_App.RotateStencil();
+            m_ClearButton = UIButton3D.Create(page, "ClearPattern", new Vector2(0.03f, 0.03f), null, IconFactory.Get("trash"));
+            m_ClearButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.112f + 0.008f + 0.03f + 0.006f + 0.015f, -Height / 2f + 0.022f, 0f);
+            m_ClearButton.OnClick = () => { m_App.ClearPattern(); RefreshStencils(); };
+            // A photo: from the gallery, or (where the headset has a camera app) a new one.
+            var bridge = PhotoBridge.Ensure();
+            m_PhotoButton2 = UIButton3D.Create(page, "PastePhoto", new Vector2(0.064f, 0.03f), "Photo", IconFactory.Get("photo"), 0.0095f, true);
+            m_PhotoButton2.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.032f, -0.106f, 0f);
+            m_PhotoButton2.OnClick = () => RequestPhoto(false);
+            if (bridge.CameraAvailable)
+            {
+                var cam = UIButton3D.Create(page, "TakePhoto", new Vector2(0.03f, 0.03f), null, IconFactory.Get("camera"));
+                cam.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.064f + 0.006f + 0.015f, -0.106f, 0f);
+                cam.OnClick = () => RequestPhoto(true);
+            }
+            BuildPhotoStrip(page);
         }
+
+        // ---- Photo designs (Stencils tab) ---------------------------------------------------------------
+
+        GameObject m_PhotoStrip;
+        readonly List<UIButton3D> m_PhotoCards = new List<UIButton3D>();
+        readonly List<PhotoDesign> m_PhotoDesigns = new List<PhotoDesign>();
+        int m_PhotoPick = -1;
+        bool m_PhotoWorking;
+
+        void BuildPhotoStrip(Transform page)
+        {
+            m_PhotoStrip = new GameObject("PhotoStrip");
+            m_PhotoStrip.transform.SetParent(page, false);
+            string[] names = { "Photo", "Glow", "Silhouette", "Outline" };
+            float cw = 0.084f, ch = 0.124f;
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = i;
+                var b = UIButton3D.Create(m_PhotoStrip.transform, "PhotoDesign" + i, new Vector2(cw, ch), names[i], null, 0.0085f);
+                b.transform.localPosition = new Vector3(-Width / 2f + 0.014f + cw / 2f + i * (cw + 0.006f), -0.02f, 0f);
+                b.Label.transform.localPosition = new Vector3(0, -ch * 0.42f, -0.0015f);
+                b.Surface.IconRect = new Rect(0.07f, 0.17f, 0.86f, 0.78f);
+                b.IconTint = Color.white;
+                b.OnClick = () => PickPhotoDesign(idx);
+                m_PhotoCards.Add(b);
+            }
+            var close = UIButton3D.Create(m_PhotoStrip.transform, "ClosePhoto", new Vector2(0.024f, 0.024f), null, IconFactory.Get("plus"));
+            close.transform.localPosition = new Vector3(Width / 2f - 0.026f, 0.034f, 0f);
+            close.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            close.OnClick = ClosePhotoStrip;
+            m_PhotoStrip.SetActive(false);
+        }
+
+        void RequestPhoto(bool camera)
+        {
+            if (m_PhotoWorking) return;
+            m_PhotoWorking = true;
+            PhotoBridge.Ensure().Request(camera, (tex, error) =>
+            {
+                if (tex == null)
+                {
+                    m_PhotoWorking = false;
+                    if (!string.IsNullOrEmpty(error)) Flash("Couldn't open that photo", 4f);
+                    return;
+                }
+                PhotoDesigner.Suggest(tex, list =>
+                {
+                    m_PhotoWorking = false;
+                    foreach (var d in m_PhotoDesigns) if (d != m_App.Photo) d.Release();
+                    m_PhotoDesigns.Clear();
+                    m_PhotoDesigns.AddRange(list);
+                    m_PhotoPick = -1;
+                    for (int i = 0; i < m_PhotoCards.Count; i++)
+                    {
+                        var card = m_PhotoCards[i];
+                        card.gameObject.SetActive(i < list.Count);
+                        if (i >= list.Count) continue;
+                        card.Surface.Icon = list[i].Preview;
+                        card.Surface.Apply();
+                    }
+                    m_PhotoStrip.SetActive(true);
+                    foreach (var c in m_StencilCards) c.gameObject.SetActive(false);
+                    // The photo itself goes on straight away; pick a design to carve.
+                    PickPhotoDesign(0);
+                });
+            });
+        }
+
+        void PickPhotoDesign(int i)
+        {
+            if (i < 0 || i >= m_PhotoDesigns.Count) return;
+            m_PhotoPick = i;
+            m_SelectedStencil = -1;
+            m_App.PastePhoto(m_PhotoDesigns[i]);
+            RefreshStencils();
+        }
+
+        void ClosePhotoStrip()
+        {
+            m_PhotoStrip.SetActive(false);
+            foreach (var c in m_StencilCards) c.gameObject.SetActive(true);
+            if (m_App.Photo != null) m_App.ClearPattern();
+            m_PhotoPick = -1;
+            RefreshStencils();
+        }
+
+        public bool PhotoStripOpen => m_PhotoStrip != null && m_PhotoStrip.activeSelf;
+        public IReadOnlyList<UIButton3D> PhotoCards => m_PhotoCards;
 
         void BuildLightPage()
         {
@@ -296,7 +415,6 @@ namespace PumpkinCarving
             m_LightButton.transform.localPosition = new Vector3(-Width / 2f + 0.1f, 0.004f, 0f);
             m_LightButton.OnClick = () => m_App.ToggleCandle();
 
-            SmallLabel(page, "Flame colour", 0.0f, 0.036f, 0.1f);
             var styles = new[] { FlameStyle.Classic, FlameStyle.Ghostly, FlameStyle.Witchy, FlameStyle.Bloodmoon, FlameStyle.Spectral };
             string[] names = { "Classic", "Ghostly", "Witchy", "Blood", "Spirit" };
             for (int i = 0; i < styles.Length; i++)
@@ -311,21 +429,21 @@ namespace PumpkinCarving
                 b.GlowColor = Color.Lerp(c, Color.white, 0.15f);
                 b.OnClick = () => { m_App.SetFlameStyle(st); RefreshLight(); };
                 m_FlameButtons.Add(b);
-                var lbl = UIText.Make(page, names[i], 0.0068f, UITheme.TextDim, false, TextAlignmentOptions.Center, 0.04f);
-                lbl.transform.localPosition = new Vector3(0.015f + i * 0.038f, -0.025f, 0f);
             }
 
             // Night, music and sound effects (carving, clicks, the hollow's wind and crickets).
-            const float toggleW = 0.075f;
+            float toggleW = (Width - 0.028f - 0.012f) / 3f;
             float toggleX = -Width / 2f + 0.014f + toggleW / 2f;
             m_NightButton = UIButton3D.Create(page, "Night", new Vector2(toggleW, 0.034f), "Night", IconFactory.Get("moon"), 0.011f, true);
-            m_NightButton.transform.localPosition = new Vector3(toggleX, -0.075f, 0f);
+            m_NightButton.transform.localPosition = new Vector3(toggleX, -0.08f, 0f);
             m_NightButton.OnClick = () => m_App.ToggleNight();
+            m_NightButton.AddSwitch();
             m_MusicButton = UIButton3D.Create(page, "Music", new Vector2(toggleW, 0.034f), "Music", IconFactory.Get("music"), 0.011f, true);
-            m_MusicButton.transform.localPosition = new Vector3(toggleX + toggleW + 0.006f, -0.075f, 0f);
+            m_MusicButton.transform.localPosition = new Vector3(toggleX + toggleW + 0.006f, -0.08f, 0f);
             m_MusicButton.OnClick = () => { var a = AudioDirector.Instance; if (a != null) { a.MusicOn = !a.MusicOn; } RefreshLight(); };
+            m_MusicButton.AddSwitch();
             m_SoundsButton = UIButton3D.Create(page, "Sounds", new Vector2(toggleW, 0.034f), "Sounds", IconFactory.Get("speaker"), 0.011f, true);
-            m_SoundsButton.transform.localPosition = new Vector3(toggleX + 2f * (toggleW + 0.006f), -0.075f, 0f);
+            m_SoundsButton.transform.localPosition = new Vector3(toggleX + 2f * (toggleW + 0.006f), -0.08f, 0f);
             m_SoundsButton.OnClick = () =>
             {
                 var a = AudioDirector.Instance;
@@ -335,8 +453,7 @@ namespace PumpkinCarving
                 if (a.SoundsOn) a.PlayUI(Sfx.Click, 1.05f, 0.55f);
                 RefreshLight();
             };
-            var tip = UIText.Make(page, "Lighting it carves a lid, drops in a candle and brings on the night. Watch the shadows it throws!", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, 0.135f);
-            tip.transform.localPosition = new Vector3(0.128f, -0.075f, 0f);
+            m_SoundsButton.AddSwitch();
         }
 
         void BuildWorldPage()
@@ -359,19 +476,23 @@ namespace PumpkinCarving
             m_HollowButton.OnClick = () => m_App.Environment.SetMode(WorldMode.Immersive);
 
             float third = (inner - 0.012f) / 3f;
-            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(third, 0.03f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
-            m_DecorButton.transform.localPosition = new Vector3(left + third / 2f, -0.078f, 0f);
+            m_DecorButton = UIButton3D.Create(page, "Decor", new Vector2(third, 0.032f), "Spooks", IconFactory.Get("bat"), 0.0105f, true);
+            m_DecorButton.transform.localPosition = new Vector3(left + third / 2f, -0.08f, 0f);
             m_DecorButton.OnClick = () => m_App.Environment.SetDecorations(!m_App.Environment.Decorations);
-            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(third, 0.03f), "Night", IconFactory.Get("moon"), 0.0105f, true);
-            m_WorldNightButton.transform.localPosition = new Vector3(0f, -0.078f, 0f);
+            m_DecorButton.AddSwitch();
+            m_SpiderButton = UIButton3D.Create(page, "Spiders", new Vector2(third, 0.032f), "Spiders", IconFactory.Get("spider"), 0.0105f, true);
+            m_SpiderButton.transform.localPosition = new Vector3(0f, -0.08f, 0f);
+            m_SpiderButton.OnClick = () => m_App.Environment.SetSpiders(!m_App.Environment.Spiders);
+            m_SpiderButton.AddSwitch();
+            m_WorldNightButton = UIButton3D.Create(page, "WorldNight", new Vector2(third, 0.032f), "Night", IconFactory.Get("moon"), 0.0105f, true);
+            m_WorldNightButton.transform.localPosition = new Vector3(-left - third / 2f, -0.08f, 0f);
             m_WorldNightButton.OnClick = () => m_App.ToggleNight();
+            m_WorldNightButton.AddSwitch();
             // Named in the language it switches to, so it's findable whichever one you can read.
-            m_LangButton = UIButton3D.Create(page, "Language", new Vector2(third, 0.03f), LanguageLabel(), IconFactory.Get("globe"), 0.0105f, true);
-            m_LangButton.transform.localPosition = new Vector3(-left - third / 2f, -0.078f, 0f);
+            m_LangButton = UIButton3D.Create(page, "Language", new Vector2(third * 0.8f, 0.028f), LanguageLabel(), IconFactory.Get("globe"), 0.0105f, true);
+            m_LangButton.transform.localPosition = new Vector3(left + third * 0.4f, -Height / 2f + 0.022f, 0f);
             m_LangButton.OnClick = () => Loc.Set(Loc.Chinese ? Language.English : Language.ChineseSimplified);
 
-            var tip = UIText.Make(page, "Set your pumpkin on a real table or the floor, relight your room for Halloween night, or step through the portal into Spooky Hollow.", 0.0078f, UITheme.TextDim, false, TextAlignmentOptions.Left, inner);
-            tip.transform.localPosition = new Vector3(0f, -0.11f, 0f);
         }
 
         static string LanguageLabel() => Loc.Chinese ? "English" : "中文";
@@ -418,8 +539,6 @@ namespace PumpkinCarving
             m_Preview.IconRect = new Rect(0.035f, 0.035f, 0.93f, 0.93f);
             m_Preview.GlowWidth = 0.008f;
             m_Preview.Apply();
-            m_PreviewHint = UIText.Make(m_Preview.transform.parent, "Your pumpkin's portrait appears here", 0.0075f, UITheme.TextDim, false, TextAlignmentOptions.Center, ps * 0.8f);
-            m_PreviewHint.transform.localPosition = m_Preview.transform.localPosition + new Vector3(0f, 0f, -0.002f);
             // The model turns about its own centre, just in front of the frame.
             var mini = new GameObject("ModelPreview");
             mini.transform.SetParent(page, false);
@@ -449,7 +568,6 @@ namespace PumpkinCarving
             bool showModel = share.ModelPreview != null && share.Status.StartsWith("Model");
             if (m_Preview.Icon != preview || showModel) m_Preview.Icon = showModel ? null : preview;
             m_Preview.IconColor = Color.white;
-            m_PreviewHint.gameObject.SetActive(m_Preview.Icon == null && !showModel);
             if (showModel && m_ModelMiniFilter.sharedMesh != share.ModelPreview)
             {
                 m_ModelMiniFilter.sharedMesh = share.ModelPreview;
@@ -504,7 +622,98 @@ namespace PumpkinCarving
             m_UndoButton.OnClick = () => m_App.Undo();
             var fresh = UIButton3D.Create(transform, "NewPumpkin", new Vector2(0.075f, 0.028f), "New", IconFactory.Get("pumpkin"), 0.0105f, true);
             fresh.transform.localPosition = new Vector3(Width / 2f - 0.052f, -Height / 2f + 0.022f, 0f);
-            fresh.OnClick = () => m_App.NewPumpkin();
+            fresh.OnClick = () => ShowTab(Tab.Library);
+        }
+
+        // ---- Library ---------------------------------------------------------------------------------
+
+        const int k_CardsPerPage = 4;
+        readonly List<UIButton3D> m_SavedCards = new List<UIButton3D>();
+        readonly List<UIButton3D> m_ShowButtons = new List<UIButton3D>();
+        readonly List<UIButton3D> m_KindButtons = new List<UIButton3D>();
+        UIButton3D m_SaveButton, m_PageButton;
+        int m_LibPage;
+
+        void BuildLibraryPage()
+        {
+            var page = Page(Tab.Library).transform;
+            // A new pumpkin of each kind.
+            var kinds = PumpkinVariety.All;
+            const float gap = 0.005f;
+            float bw = (Width - 0.028f - gap * (kinds.Length - 1)) / kinds.Length, bh = 0.056f;
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                var kind = kinds[i];
+                var b = UIButton3D.Create(page, "New" + kind, new Vector2(bw, bh), PumpkinVariety.Name(kind), IconFactory.Get("pumpkin"), 0.0072f);
+                b.transform.localPosition = new Vector3(-Width / 2f + 0.014f + bw / 2f + i * (bw + gap), 0.016f, 0f);
+                b.IconTint = PumpkinVariety.Swatch(kind);
+                b.OnClick = () => m_App.NewPumpkin(kind);
+                m_KindButtons.Add(b);
+            }
+            // Your saved pumpkins: tap one to carve it again; the eye shows it beside the station.
+            float y = -0.062f, cw = 0.066f, ch = 0.062f;
+            m_SaveButton = UIButton3D.Create(page, "Save", new Vector2(0.056f, ch), "Save", IconFactory.Get("save"), 0.009f);
+            m_SaveButton.transform.localPosition = new Vector3(-Width / 2f + 0.014f + 0.028f, y, 0f);
+            m_SaveButton.OnClick = () => { m_App.SaveCurrent(true); Flash("Saved", 2f); };
+            float x0 = -Width / 2f + 0.014f + 0.056f + 0.008f + cw / 2f;
+            for (int i = 0; i < k_CardsPerPage; i++)
+            {
+                int slot = i;
+                var card = UIButton3D.Create(page, "Saved" + i, new Vector2(cw, ch), null, null);
+                card.transform.localPosition = new Vector3(x0 + i * (cw + 0.006f), y, 0f);
+                card.Surface.IconRect = new Rect(0.04f, 0.04f, 0.92f, 0.92f);
+                card.IconTint = Color.white;
+                card.OnClick = () => LoadSaved(slot);
+                m_SavedCards.Add(card);
+                var show = UIButton3D.Create(card.transform, "Show" + i, new Vector2(0.02f, 0.02f), null, IconFactory.Get("eye"));
+                show.transform.localPosition = new Vector3(cw / 2f - 0.012f, ch / 2f - 0.012f, -0.005f);
+                show.OnClick = () => ToggleShown(slot);
+                m_ShowButtons.Add(show);
+            }
+            m_PageButton = UIButton3D.Create(page, "MoreSaved", new Vector2(0.024f, ch), null, IconFactory.Get("turnR"));
+            m_PageButton.transform.localPosition = new Vector3(x0 + k_CardsPerPage * (cw + 0.006f) - cw / 2f + 0.012f, y, 0f);
+            m_PageButton.OnClick = () => { m_LibPage++; RefreshLibrary(); };
+        }
+
+        LibraryEntry SavedAt(int slot)
+        {
+            var lib = PumpkinLibrary.Instance;
+            int i = m_LibPage * k_CardsPerPage + slot;
+            return lib != null && i < lib.Entries.Count ? lib.Entries[i] : null;
+        }
+
+        void LoadSaved(int slot)
+        {
+            var e = SavedAt(slot);
+            if (e != null) m_App.LoadPumpkin(e);
+            RefreshLibrary();
+        }
+
+        void ToggleShown(int slot)
+        {
+            var e = SavedAt(slot);
+            if (e != null) PumpkinLibrary.Instance.SetDisplayed(e, !e.Displayed);
+        }
+
+        public void RefreshLibrary()
+        {
+            var lib = PumpkinLibrary.Instance;
+            if (lib == null || m_SavedCards.Count == 0) return;
+            int pages = Mathf.Max(1, Mathf.CeilToInt(lib.Entries.Count / (float)k_CardsPerPage));
+            if (m_LibPage >= pages) m_LibPage = 0;
+            m_PageButton.gameObject.SetActive(pages > 1);
+            for (int i = 0; i < m_SavedCards.Count; i++)
+            {
+                var e = SavedAt(i);
+                var card = m_SavedCards[i];
+                card.gameObject.SetActive(e != null);
+                if (e == null) continue;
+                var thumb = lib.Thumbnail(e);
+                if (card.Surface.Icon != thumb) { card.Surface.Icon = thumb; card.Surface.IconColor = Color.white; card.Surface.Apply(); }
+                card.SetToggled(e.Id == m_App.CurrentEntryId);
+                m_ShowButtons[i].SetToggled(e.Displayed);
+                m_ShowButtons[i].gameObject.SetActive(e.Id != m_App.CurrentEntryId);
+            }
         }
 
         // ---- Behaviour -------------------------------------------------------------------------------
@@ -515,6 +724,7 @@ namespace PumpkinCarving
             foreach (var kv in m_Pages) kv.Value.SetActive(kv.Key == t);
             foreach (var kv in m_TabButtons) kv.Value.SetToggled(kv.Key == t);
             if (t == Tab.Stencils && !m_ThumbsBuilt) StartCoroutine(BuildThumbs());
+            if (t == Tab.Library) RefreshLibrary();
             m_App.OnTabChanged(t);
             RefreshAll();
         }
@@ -536,8 +746,7 @@ namespace PumpkinCarving
 
         void SelectTool(CarveTool t)
         {
-            m_App.Carving.SelectTool(t);
-            Flash(CarveTools.Get(t).Hint, 5f);
+            m_App.PickTool(t);
             RefreshCarve();
         }
 
@@ -567,28 +776,28 @@ namespace PumpkinCarving
         {
             var c = m_App.Carving;
             if (c == null) return;
-            for (int i = 0; i < m_ToolButtons.Count; i++) m_ToolButtons[i].SetToggled((int)c.Tool == i);
-            float[] scales = { 0.65f, 1f, 1.6f };
-            for (int i = 0; i < m_SizeButtons.Count; i++) m_SizeButtons[i].SetToggled(Mathf.Abs(c.SizeScale - scales[i]) < 0.01f);
+            for (int i = 0; i < m_ToolButtons.Count; i++) m_ToolButtons[i].SetToggled(CarveTools.All[i].Id == c.Tool);
+            for (int i = 0; i < m_SizeButtons.Count; i++) m_SizeButtons[i].SetToggled(Mathf.Abs(c.SizeScale - CarveTools.Sizes[i]) < 0.01f);
             float[] dv = { 0.35f, 0.6f, 0.82f };
             for (int i = 0; i < m_DepthButtons.Count; i++) m_DepthButtons[i].SetToggled(Mathf.Abs(c.GougeDepth - dv[i]) < 0.05f);
             for (int i = 0; i < m_StampButtons.Count; i++) m_StampButtons[i].SetToggled((int)c.Stamp == i);
             m_DepthRow.SetActive(c.Tool == CarveTool.Gouge);
             m_StampRow.SetActive(c.Tool == CarveTool.Stamp);
+            m_ClearInkButton.gameObject.SetActive(c.Tool == CarveTool.Marker);
+            m_FingertipButton.SetToggled(c.FingertipTools);
+            m_ReturnButton.gameObject.SetActive(!c.FingertipTools);
         }
 
         void RefreshStencils()
         {
+            for (int i = 0; i < m_PhotoCards.Count; i++) m_PhotoCards[i].SetToggled(i == m_PhotoPick && m_App.Photo != null);
+            if (m_PhotoButton2 != null) m_PhotoButton2.Interactable = !m_PhotoWorking && (m_App.Auto == null || !m_App.Auto.Running);
             for (int i = 0; i < m_StencilCards.Count; i++) m_StencilCards[i].SetToggled(i == m_SelectedStencil);
-            bool hasPattern = m_App.Auto != null && m_App.Auto.Transferred != null;
+            bool hasPattern = m_App.Auto != null && (m_App.Auto.Transferred != null || (m_App.Photo != null && m_App.Photo.Carves));
             m_AutoButton.Interactable = hasPattern && !m_App.Auto.Running;
             m_ClearButton.Interactable = hasPattern && !m_App.Auto.Running;
-            if (m_StencilStatus != null)
-            {
-                m_StencilStatus.text = Loc.Tr(m_App.Auto != null && m_App.Auto.Running ? "Carving... tap Auto-Carve again to finish instantly." :
-                    hasPattern ? "Pattern transferred! Auto-Carve it, or trace the dots with the Knife on the Carve tab." :
-                    "Pick a pattern to transfer it onto your pumpkin.");
-            }
+            m_RotateButton.Interactable = (m_SelectedStencil >= 0 || m_App.Photo != null) && !m_App.Auto.Running;
+            m_ClearButton.Interactable = (hasPattern || m_App.Photo != null) && !m_App.Auto.Running;
             if (m_App.Auto != null && m_App.Auto.Running)
             {
                 m_AutoButton.Interactable = true;
@@ -616,6 +825,7 @@ namespace PumpkinCarving
             m_RoomButton.SetToggled(env.Mode == WorldMode.Passthrough);
             m_HollowButton.SetToggled(env.Mode == WorldMode.Immersive);
             m_DecorButton.SetToggled(env.Decorations);
+            m_SpiderButton.SetToggled(env.Spiders);
             m_WorldNightButton.SetToggled(env.Night);
             m_LangButton.SetLabel(LanguageLabel());
             bool placing = m_App.Placement != null && m_App.Placement.Active;
@@ -636,17 +846,17 @@ namespace PumpkinCarving
             // Spin the selected tool's mini model.
             if (m_Tab == Tab.Carve && m_App.Carving != null)
             {
-                int sel = (int)m_App.Carving.Tool;
+                int sel = CarveTools.IndexOf(m_App.Carving.Tool);
                 for (int i = 0; i < m_ToolModels.Count; i++)
                 {
                     var t = m_ToolModels[i].transform;
-                    var baseRot = i == (int)CarveTool.Stamp ? Quaternion.identity
+                    var baseRot = CarveTools.All[i].Id == CarveTool.Stamp ? Quaternion.identity
                         : Quaternion.LookRotation(new Vector3(1f, 1f, 0f).normalized, new Vector3(-1f, 1f, 0f).normalized);
                     float wobble = i == sel ? Mathf.Sin(Time.time * 3f) * 18f : 0f;
                     t.localRotation = Quaternion.Euler(0f, wobble, 0f) * baseRot;
                 }
             }
-            if (m_Tab == Tab.Stencils || m_Tab == Tab.Light || m_Tab == Tab.World) RefreshAll();
+            if (m_Tab != Tab.Share) RefreshAll();
             if (m_Tab == Tab.Share) RefreshShare();
 
             FollowStation();
@@ -698,7 +908,7 @@ namespace PumpkinCarving
         // ---- Autopilot hooks -------------------------------------------------------------------------------
 
         public UIButton3D TabButton(Tab t) => m_TabButtons[t];
-        public UIButton3D ToolButton(CarveTool t) => m_ToolButtons[(int)t];
+        public UIButton3D ToolButton(CarveTool t) => m_ToolButtons[CarveTools.IndexOf(t)];
         public UIButton3D LightButton => m_LightButton;
         public UIButton3D AutoButton => m_AutoButton;
         public UIButton3D WorldNightButton => m_WorldNightButton;
@@ -707,6 +917,13 @@ namespace PumpkinCarving
         public UIButton3D GifButton => m_GifButton;
         public UIButton3D ModelButton => m_ModelButton;
         public UIButton3D LanguageButton => m_LangButton;
+        /// <summary>The Library tab's new-pumpkin buttons, in PumpkinVariety.All order.</summary>
+        public IReadOnlyList<UIButton3D> KindButtons => m_KindButtons;
+        public UIButton3D SaveButton => m_SaveButton;
+        /// <summary>The eye toggles on the Library tab's saved-pumpkin cards (show beside the station).</summary>
+        public IReadOnlyList<UIButton3D> ShowButtons => m_ShowButtons;
+        public UIButton3D RotateStencilButton => m_RotateButton;
+        public UIButton3D PastePhotoButton => m_PhotoButton2;
         public Transform SharePreview => m_Preview.transform;
         /// <summary>How far the model preview has turned past face-on (degrees, 0..360).</summary>
         public float ModelPreviewTurn => Mathf.Repeat((Time.time - m_ModelShownAt) * k_ModelSpin - k_ModelLead, 360f);

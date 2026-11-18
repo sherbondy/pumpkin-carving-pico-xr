@@ -198,6 +198,44 @@ namespace PumpkinCarving
             AudioDirector.Instance?.SetLoop(sound, 0f);
         }
 
+        /// <summary>Carves a photo design top to bottom in bands, a gouge working across each.</summary>
+        public IEnumerator CarveImage(Pumpkin p, PhotoDesign d, Vector2 center, float rotation)
+        {
+            if (p == null || p.Canvas == null || Running || d == null || !d.Carves) yield break;
+            Running = true;
+            m_Skip = false;
+            m_Ctrl.Locked = true;
+            p.Canvas.PushUndo();
+            p.NoteCarving(center, 1f);
+            const int bands = 18;
+            for (int b = 0; b < bands; b++)
+            {
+                float to = 1f - b / (float)bands, from = 1f - (b + 1) / (float)bands;
+                p.Canvas.Image(d.Depth, center, rotation, d.Size, b == bands - 1 ? 0f : from, b == 0 ? 1f : to);
+                if (m_Skip) continue;
+                // The gouge zig-zags across the band.
+                float x = (b % 2 == 0 ? 0.3f : -0.3f) * d.Size.x;
+                float y = ((from + to) * 0.5f - 0.5f) * d.Size.y;
+                float c = Mathf.Cos(rotation), s = Mathf.Sin(rotation);
+                var uv = p.Shape.DesignToUV(new Vector2(c * x - s * y, s * x + c * y), center);
+                var pos = p.SurfacePoint(uv);
+                var n = p.SurfaceNormal(uv);
+                ShowTool(CarveTool.Gouge, pos, n, 0.6f);
+                AudioDirector.Instance?.SetLoop(Loop.Gouge, 0.6f, pos);
+                CarveFX.Instance?.Debris(pos, n, 3);
+                for (float t = 0f; t < 0.12f && !m_Skip; t += Time.deltaTime) yield return null;
+            }
+            AudioDirector.Instance?.SetLoop(Loop.Gouge, 0f);
+            HideTool();
+            p.GetComponent<PumpkinCarver>()?.RequestIslandCheck();
+            yield return new WaitForSeconds(0.35f);
+            AudioDirector.Instance?.Play(Sfx.Chime, p.transform.position);
+            CarveFX.Instance?.Sparkle(p.SurfacePoint(center) + p.SurfaceNormal(center) * 0.03f, 24);
+            m_Ctrl.Locked = false;
+            Running = false;
+            Finished?.Invoke();
+        }
+
         /// <summary>Fills a polygon top-to-bottom in thin bands, as if scraped with a gouge.</summary>
         IEnumerator SweepFill(Pumpkin p, Vector2[] poly, List<StencilShape> erase, Vector2 center, float depth)
         {

@@ -2,10 +2,10 @@
 # Regenerates the README media in Docs/media from an Editor "film" capture.
 #
 #   1. Render the frames (fixed 30 fps, 1920x1080), stills (2560x1440), segment marks and the
-#      Share tab's real exports (-permissionCard adds the launch permission card as a still):
+#      Share tab's real exports:
 #        Unity -batchmode -projectPath . -buildTarget Android \
 #          -executeMethod PumpkinCarving.EditorTools.PlayModeRunner.Run \
-#          -autopilot film -autopilotCapture /tmp/carve-film -autopilotQuit -permissionCard
+#          -autopilot film -autopilotCapture /tmp/carve-film -autopilotQuit
 #   2. Docs/make-media.sh /tmp/carve-film
 #
 # Needs ffmpeg and ImageMagick 7 (magick).
@@ -21,8 +21,15 @@ mkdir -p "$OUT"
 
 FRAMES=$(ls "$CAP/frames" | wc -l | tr -d ' ')
 MARKS="$CAP/marks.tsv"
-# Frame where a segment starts (from the film's marks.tsv: frame, name, caption).
+# Frame where a segment starts (from the film's marks.tsv: frame, name, caption), and its length
+# in seconds (to the next mark, or to the end of the film).
 mark() { awk -F'\t' -v n="$1" '$2 == n { print $1; exit }' "$MARKS"; }
+dur() {
+  awk -F'\t' -v n="$1" -v end="$FRAMES" '
+    f != "" && !done { print ($1 - f) / 30; done = 1 }
+    $2 == n && f == "" { f = $1 }
+    END { if (!done && f != "") print (end - f) / 30 }' "$MARKS"
+}
 
 # Title and end cards over blurred stills from the film.
 card() { # <still> <out> <title> <title size> <subtitle> [tagline]
@@ -36,7 +43,7 @@ card() { # <still> <out> <title> <title size> <subtitle> [tagline]
     "$2"
 }
 card "$CAP/stills/01_hero_lantern.png" "$WORK/title.png" "CARVE-O'-LANTERN" 190 \
-  "Mixed-reality pumpkin carving for PICO" "Carve  ·  Stencil  ·  Light  ·  Share  ·  Haunt"
+  "Mixed-reality pumpkin carving for PICO" "Mark  ·  Carve  ·  Light  ·  Save  ·  Share  ·  Haunt"
 card "$CAP/stills/11_hollow_sky.png" "$WORK/end.png" "Happy Halloween!" 150 \
   "Carve-o'-Lantern  ·  PICO OS 6  ·  Unity 6"
 
@@ -61,24 +68,19 @@ captions() { # <tsv: start seconds, caption> <length seconds> <name>
   done < "$1"
 }
 awk -F'\t' '{ printf "%.3f\t%s\n", $1 / 30, $3 }' "$MARKS" > "$WORK/film-captions.tsv"
-printf '0\tNEW  ·  Permissions explained first, over passthrough\n' > "$WORK/perm-captions.tsv"
 
-# Full walkthrough: title → permission card → film → end card, with crossfades.
+# Full walkthrough: title → film → end card, with crossfades.
 MAIN=$(python3 -c "print($FRAMES / 30)")
-OFF2=$(python3 -c "print(round(3.5 + 3.5 - 0.6 - 0.6, 3))")
-OFF3=$(python3 -c "print(round(3.5 + 3.5 - 0.6 + $MAIN - 0.6 - 0.8, 3))")
+OFF2=$(python3 -c "print(round(3.5 - 0.6 + $MAIN - 0.8, 3))")
 cat > "$WORK/walkthrough.filter" <<EOF
 [0:v]format=yuv420p,setsar=1,fade=in:st=0:d=0.7[t];
-[1:v]scale=2880:-2,zoompan=z='1+0.07*on/105':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1920x1080:fps=30$(captions "$WORK/perm-captions.tsv" 2.6 perm),format=yuv420p,setsar=1[p];
-[2:v]format=yuv420p,setsar=1$(captions "$WORK/film-captions.tsv" 3.4 film)[m];
-[3:v]format=yuv420p,setsar=1,fade=out:st=3.0:d=1.0[e];
-[t][p]xfade=transition=fade:duration=0.6:offset=2.9[tp];
-[tp][m]xfade=transition=fade:duration=0.6:offset=$OFF2[tpm];
-[tpm][e]xfade=transition=fade:duration=0.8:offset=$OFF3,format=yuv420p[out]
+[1:v]format=yuv420p,setsar=1$(captions "$WORK/film-captions.tsv" 3.4 film)[m];
+[2:v]format=yuv420p,setsar=1,fade=out:st=3.0:d=1.0[e];
+[t][m]xfade=transition=fade:duration=0.6:offset=2.9[tm];
+[tm][e]xfade=transition=fade:duration=0.8:offset=$OFF2,format=yuv420p[out]
 EOF
 ffmpeg -y -loglevel error \
   -loop 1 -framerate 30 -t 3.5 -i "$WORK/title.png" \
-  -loop 1 -framerate 30 -t 3.5 -i "$CAP/stills/00_permission_card.png" \
   -framerate 30 -i "$CAP/frames/frame_%05d.jpg" \
   -loop 1 -framerate 30 -t 4 -i "$WORK/end.png" \
   -/filter_complex "$WORK/walkthrough.filter" \
@@ -100,32 +102,57 @@ gif() { # <list> <out> <width> <fps> <colours>
     -loop 0 "$OUT/$2"
 }
 
-# Teaser: the README's hero animation.
-seg knife 1.0 4.0 2 knife
-seg autocarve 0.0 8.4 4 autocarve
+# Teaser: the README's hero animation, led by what's new in 1.1.
+seg marker 0.4 3.4 2 marker
+seg saw 0.3 8.0 3.2 saw
+seg gouge 1.0 4.0 2.2 gouge
+seg rack 0.0 "$(dur rack)" 1.6 rack
+seg kinds 0.0 "$(dur kinds)" 2.2 kinds
+seg photo 1.0 "$(python3 -c "print($(dur photo) - 1.0)")" 3.2 photo
 seg lightup 1.3 4.6 2 lightup
-seg flames 0.0 5.4 1.6 flames
-seg share 0.2 6.0 2.2 share
-seg portal 0.0 2.4 1 portal
-seg manor 1.6 4.2 1.4 manor
-seg hollow 0.0 8.0 4 hollow
-gif list teaser.gif 520 10 128
+seg library 0.4 "$(python3 -c "print($(dur library) - 0.4)")" 2.6 library
+seg patch 0.0 "$(dur patch)" 1.6 patch
+seg hands 0.0 "$(dur hands)" 1.3 hands
+gif list teaser.gif 480 10 112
+
+# The new hand tools: marker regions, the sawing knife, the gouge kept inside, and
+# the tray the tools snap back into.
+seg marker 0.4 "$(python3 -c "print($(dur marker) - 0.4)")" 1.6 t-marker tools
+seg saw 0.2 "$(python3 -c "print($(dur saw) - 0.2)")" 2.4 t-saw tools
+seg gouge 0.0 "$(dur gouge)" 1.8 t-gouge tools
+seg rack 0.0 "$(dur rack)" 1.3 t-rack tools
+gif tools tools.gif 520 10 128
+
+# Kinds of pumpkin, a photo design, the Library and its display, and your pumpkins in the Hollow.
+seg kinds 0.0 "$(dur kinds)" 1.8 l-kinds collection
+seg photo 0.6 "$(python3 -c "print($(dur photo) - 0.6)")" 2.6 l-photo collection
+seg library 0.4 "$(python3 -c "print($(dur library) - 0.4)")" 2.0 l-library collection
+seg patch 0.0 "$(dur patch)" 1.4 l-patch collection
+gif collection collection.gif 520 10 128
 
 # The Share tab: a photo with its flash, the GIF being filmed, the model turning in the preview.
-SHARE_END=$(python3 -c "print(round(($(mark night) - $(mark share)) / 30 - 0.2, 2))")
-seg share 0.0 "$SHARE_END" 2.2 share-full sharelist
+seg share 0.0 "$(python3 -c "print($(dur share) - 0.2)")" 2.2 share-full sharelist
 gif sharelist share.gif 560 10 128
 
 # Marquee stills.
 still() { magick "$CAP/stills/$1.png" -resize 1600x -strip -quality 86 -sampling-factor 4:2:0 -interlace JPEG "$OUT/$2.jpg"; }
 still 01_hero_lantern hero-lantern
+still 02a_marker_regions marker-regions
 still 02_knife_pop carve-knife
+still 05a_tool_held tool-held
+still 06_kinds_ghost kinds-ghost
+still 07_photo_strip photo-designs
+still 07c_photo_carved photo-carved
+still 09_display_shelf display-shelf
 still 05_panel_stencils stencil-panel
 still 06_autocarve auto-carve
 still 08_flame_witchy flame-colours
 still 08b_flame_hover flame-hover
 still 09_portal portal
 still 10_hollow spooky-hollow
+still 10b_hollow_patch hollow-patch
+still 10c_hands hollow-hands
+still 10d_spider spider
 still 11_hollow_sky hollow-moon
 still 12_share_photo share-photo
 still 13_share_model share-model
@@ -133,7 +160,6 @@ still 14_manor haunted-manor
 still 15_apparition window-apparition
 still 16_owl owl
 still 17_panel_zh panel-chinese
-still 00_permission_card permissions
 
 # What the Share tab actually saved during the film: the photo (scaled for the page), the 360°
 # GIF and the GLB exactly as exported.

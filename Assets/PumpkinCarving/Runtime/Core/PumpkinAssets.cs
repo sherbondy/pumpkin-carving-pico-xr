@@ -13,6 +13,12 @@ namespace PumpkinCarving
     public sealed class PumpkinAssets : ScriptableObject
     {
         public Shader[] shaders;
+        /// <summary>
+        /// Materials with GPU instancing on, one per shader drawn with Graphics.RenderMeshInstanced
+        /// (the hands). Only referenced so the build keeps those shaders' instanced variants: with
+        /// "strip unused" instancing, a shader nothing in the build uses instanced loses them.
+        /// </summary>
+        public Material[] instancedMaterials;
         public TMP_FontAsset titleFont;
         public TMP_FontAsset bodyFont;
         public Texture2D nightLut;

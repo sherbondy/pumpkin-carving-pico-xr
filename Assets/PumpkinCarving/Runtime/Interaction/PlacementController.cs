@@ -102,8 +102,19 @@ namespace PumpkinCarving
             ActiveChanged?.Invoke(false);
         }
 
+        Pointer m_Aim;
+
+        /// <summary>
+        /// The hand or controller that pinched last aims (the one that pressed Move, or another
+        /// that pinches now), so either hand can place. Before any pinch: a controller, a hand,
+        /// then the mouse.
+        /// </summary>
         Pointer AimPointer()
         {
+            Pointer last = null;
+            foreach (var p in m_Input.All)
+                if (p.Active && p.LastSelectTime >= 0f && (last == null || p.LastSelectTime > last.LastSelectTime)) last = p;
+            if (last != null) return last;
             foreach (var p in m_Input.All)
                 if (p.Active && (p.Kind == PointerKind.RightController || p.Kind == PointerKind.LeftController)) return p;
             if (m_Input.RightHand.Active) return m_Input.RightHand;
@@ -116,6 +127,8 @@ namespace PumpkinCarving
         {
             if (!Active) return;
             var p = AimPointer();
+            // Aimed spots from another hand's ray aren't where this one wants it.
+            if (p != m_Aim) { m_Aim = p; m_HistoryCount = 0; }
             Ray ray = p != null ? p.Ray : new Ray(m_Head.transform.position, m_Head.transform.forward);
             var head = m_Head.transform.position;
             m_HasTarget = false;
@@ -125,8 +138,8 @@ namespace PumpkinCarving
             {
                 var toUser = head - hit.point;
                 toUser.y = 0f;
-                if (toUser.magnitude > MaxReach) m_Invalid = "Too far away. Pick a spot within a couple of steps.";
-                else if (hit.point.y > head.y - k_MinBelowEyes) m_Invalid = "Too high. Pick a table or the floor.";
+                if (toUser.magnitude > MaxReach) m_Invalid = "Too far away";
+                else if (hit.point.y > head.y - k_MinBelowEyes) m_Invalid = "Too high";
                 // The pumpkin's carved face (u = 0.75 → -Z) looks towards you.
                 var rot = toUser.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(-toUser.normalized, Vector3.up) : Quaternion.identity;
                 bool isFloor = surface.Kind == SurfaceKind.Floor || hit.point.y < 0.25f;

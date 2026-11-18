@@ -21,6 +21,8 @@ namespace PumpkinCarving
         public WorldMode Mode { get; private set; } = WorldMode.Passthrough;
         public bool Night { get; private set; }
         public bool Decorations { get; private set; } = true;
+        /// <summary>The dangling spider (some people would rather not).</summary>
+        public bool Spiders { get; private set; } = true;
         public bool Transitioning { get; private set; }
         public event Action Changed;
 
@@ -49,6 +51,10 @@ namespace PumpkinCarving
             m_Urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             m_Decor = HalloweenDecor.Build(transform);
             m_Decor.SetCenter(bench.transform);
+            Spiders = PlayerPrefs.GetInt(k_SpiderPref, 1) == 1;
+            m_Decor.SpidersOn = Spiders;
+            // Spooks don't wait for nightfall.
+            m_Decor.Show(Decorations);
             m_Rig.JackFocus = bench.transform;
             ApplyImmediate();
         }
@@ -82,7 +88,6 @@ namespace PumpkinCarving
                 // Toggling again mid-fade reverses from the current level instead of fighting it.
                 if (m_NightFade != null) StopCoroutine(m_NightFade);
                 m_NightFade = StartCoroutine(FadePassthroughNight(night, duration));
-                m_Decor.Show(night && Decorations);
             }
             else
             {
@@ -105,9 +110,20 @@ namespace PumpkinCarving
         public void SetDecorations(bool on)
         {
             Decorations = on;
-            m_Decor.Show(on && (Night || Mode == WorldMode.Immersive));
+            m_Decor.Show(on);
             Changed?.Invoke();
         }
+
+        public void SetSpiders(bool on)
+        {
+            Spiders = on;
+            PlayerPrefs.SetInt(k_SpiderPref, on ? 1 : 0);
+            PlayerPrefs.Save();
+            m_Decor.SpidersOn = on;
+            Changed?.Invoke();
+        }
+
+        const string k_SpiderPref = "PumpkinCarving.Spiders";
 
         Coroutine m_NightFade;
         float m_PassthroughNight;
@@ -145,6 +161,9 @@ namespace PumpkinCarving
                 yield return null;
             }
             m_Hollow.gameObject.SetActive(true);
+            // Your saved pumpkins glow in the patch.
+            m_Hollow.ApplyLibrary(PumpkinLibrary.Instance, PumpkinApp.Instance != null ? PumpkinApp.Instance.CurrentEntryId : null);
+            m_Decor.InHollow = m_Hollow;
             m_Hollow.transform.position = new Vector3(0f, 0f, 0f);
             Mode = WorldMode.Immersive;
             var center = m_Bench.PumpkinCenter;
@@ -206,7 +225,7 @@ namespace PumpkinCarving
             m_Rig.SetMood(Night ? LightingMood.RoomNight : LightingMood.Room, 1.2f);
             m_OverlayTarget = Night ? 1f : 0f;
             SetPassthroughNight(Night ? 1f : 0f);
-            m_Decor.Show(Night && Decorations);
+            m_Decor.InHollow = null;
             Ambience();
             Transitioning = false;
             Changed?.Invoke();

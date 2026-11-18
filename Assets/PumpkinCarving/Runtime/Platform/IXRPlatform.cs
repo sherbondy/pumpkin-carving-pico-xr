@@ -27,7 +27,12 @@ namespace PumpkinCarving
         public readonly Vector3[] Joints = new Vector3[(int)HandJointId.Count];
         public readonly Quaternion[] Rotations = new Quaternion[(int)HandJointId.Count];
         public readonly float[] Radii = new float[(int)HandJointId.Count];
+        /// <summary>Indirect pinch (look/point and pinch), as the headset's own UI classifies it.</summary>
         public bool Pinching;
+        /// <summary>Near-field pinch for picking things up (doesn't need the hand's ray).</summary>
+        public bool GrabPinching;
+        /// <summary>The runtime currently shows this hand's pointing ray.</summary>
+        public bool RayValid;
         public float PinchStrength;
         public Ray AimRay;
         public bool AimValid;

@@ -28,12 +28,26 @@ namespace PumpkinCarving
         public Vector3 OwlForward => m_OwlForward;
 
         readonly List<Pumpkin> m_PatchLanterns = new List<Pumpkin>();
+        Vector3 m_ClearCenter;
+
+        /// <summary>A lantern spot in the patch, showing either its own lantern or one of yours.</summary>
+        sealed class Slot
+        {
+            public Pumpkin Original;
+            public Pumpkin Yours;
+            public string Id;
+            public Vector3 Ground;
+        }
+        readonly List<Slot> m_Slots = new List<Slot>();
         readonly List<(Material mat, float baseLight, float phase)> m_Windows = new List<(Material, float, float)>();
         Transform m_Owl, m_OwlHead;
         Vector3 m_OwlForward = Vector3.back;
         Renderer[] m_OwlEyes;
         float m_NextHoot = 6f, m_NextBlink = 2f, m_NextGlance = 4f, m_OwlYaw, m_OwlYawTarget;
         Vector3 m_LanternPos;
+        Vector3 m_SpiderAnchorLocal;
+        /// <summary>Where the spider hangs from: the lantern post's arm (world).</summary>
+        public Vector3 SpiderAnchor => transform.TransformPoint(m_SpiderAnchorLocal);
         System.Random m_Rng;
         ParticleSystem m_Mist;
         float m_MistDue;
@@ -764,19 +778,58 @@ namespace PumpkinCarving
 
         // ---- Pumpkin patch ----------------------------------------------------------------------------------
 
+        /// <summary>
+        /// Your saved pumpkins take the lantern spots nearest the clearing (most recent first), lit,
+        /// carving turned towards the middle; the rest keep the hollow's own lanterns.
+        /// </summary>
+        public void ApplyLibrary(PumpkinLibrary lib, string skipId)
+        {
+            var entries = new List<LibraryEntry>();
+            if (lib != null) foreach (var e in lib.Entries) if (e.Id != skipId) entries.Add(e);
+            m_Slots.Sort((a, b) => (a.Ground - m_ClearCenter).sqrMagnitude.CompareTo((b.Ground - m_ClearCenter).sqrMagnitude));
+            for (int i = 0; i < m_Slots.Count; i++)
+            {
+                var slot = m_Slots[i];
+                var e = i < entries.Count ? entries[i] : null;
+                if (e != null && slot.Id == e.Id && slot.Yours != null) continue;
+                if (slot.Yours != null) { m_PatchLanterns.Remove(slot.Yours); Destroy(slot.Yours.gameObject); slot.Yours = null; slot.Id = null; }
+                if (e != null)
+                {
+                    var pk = DisplayShelf.Build(e, transform, 1);
+                    if (pk != null)
+                    {
+                        pk.RevealAffected = true;
+                        pk.Candle.SetLit(true, true);
+                        pk.Candle.gameObject.SetActive(true);
+                        var pos = slot.Ground + Vector3.up * (pk.BottomOffset - 0.01f);
+                        pk.transform.SetPositionAndRotation(pos, DisplayShelf.Facing(e.FrontU, m_ClearCenter - pos));
+                        slot.Yours = pk;
+                        slot.Id = e.Id;
+                        m_PatchLanterns.Insert(0, pk);
+                    }
+                }
+                bool yours = slot.Yours != null;
+                slot.Original.gameObject.SetActive(!yours);
+                if (yours) m_PatchLanterns.Remove(slot.Original);
+                else if (!m_PatchLanterns.Contains(slot.Original)) m_PatchLanterns.Add(slot.Original);
+            }
+        }
+
         void BuildPatch(Vector3 clearCenter)
         {
+            m_ClearCenter = clearCenter;
             var presets = new[] { "classic", "fright", "skull", "ghost", "bats" };
             var masks = new List<RenderTexture>();
             foreach (var id in presets)
             {
                 // Bake a preset carving once and share its mask between patch lanterns.
                 var temp = new PumpkinShape(PumpkinParams.Hero(3));
+                // (A carve volume is big; keep only its baked summary.)
                 var canvas = new CarveCanvas(temp, PumpkinAssets.FindShader("Hidden/PumpkinCarving/CarveBrush"));
                 StencilCarver.ApplyInstant(canvas, StencilLibrary.Get(id), new Vector2(0.75f, 0.52f));
-                canvas.Flush();
-                masks.Add(canvas.Mask);
-                m_Canvases.Add(canvas);
+                masks.Add(canvas.BakeSummary());
+                m_Baked.Add(masks[masks.Count - 1]);
+                canvas.Dispose();
             }
 
             var vines = new MeshBuilder();
@@ -798,7 +851,7 @@ namespace PumpkinCarving
                 }
                 placed.Add(p);
                 float size = R(0.08f, 0.2f);
-                bool lantern = lit < 7 && size > 0.11f && i % 2 == 0;
+                bool lantern = lit < 10 && size > 0.1f && i % 2 == 0;
                 var prm = PumpkinParams.Variety(200 + i, size);
                 var pk = Pumpkin.Create("PatchPumpkin", prm, false, lantern ? 1 : 0, transform);
                 pk.RevealAffected = true;
@@ -809,6 +862,7 @@ namespace PumpkinCarving
                 pk.transform.rotation = Quaternion.LookRotation(-toCenter.normalized) * Quaternion.Euler(0, R(-25, 25), R(-6, 6));
                 if (lantern)
                 {
+                    m_Slots.Add(new Slot { Original = pk, Ground = new Vector3(p.x, GroundHeight(p.x, p.z), p.z) });
                     pk.StaticMask = masks[lit % masks.Count];
                     pk.Candle.SetLit(true, true);
                     pk.Candle.SetStyle(lit % 5 == 3 ? FlameStyle.Ghostly : FlameStyle.Classic);
@@ -844,7 +898,7 @@ namespace PumpkinCarving
             AddMesh("Leaves", leaves.ToMesh("Leaves"), leafMat, false);
         }
 
-        readonly List<CarveCanvas> m_Canvases = new List<CarveCanvas>();
+        readonly List<RenderTexture> m_Baked = new List<RenderTexture>();
 
         void AddLeaf(MeshBuilder b, Vector3 pos, float size, float yaw)
         {
@@ -873,6 +927,8 @@ namespace PumpkinCarving
             ProcMesh.AddTube(b, new[] { basePos, basePos + new Vector3(0.05f, 1.2f, 0), basePos + new Vector3(0.0f, 2.3f, 0.02f) }, new[] { 0.06f, 0.05f, 0.045f }, 8, Color.white);
             ProcMesh.AddTube(b, new[] { basePos + new Vector3(0, 2.15f, 0), basePos + new Vector3(-0.55f, 2.2f, -0.05f) }, new[] { 0.03f, 0.025f }, 6, Color.white);
             AddMesh("LanternPost", b.ToMesh("Post"), wood);
+            // The spider's thread hangs from the underside of the arm, between the post and the lantern.
+            m_SpiderAnchorLocal = basePos + new Vector3(-0.26f, 2.148f, -0.025f);
             m_LanternPos = basePos + new Vector3(-0.5f, 1.88f, -0.05f);
             var lb = new MeshBuilder();
             ProcMesh.AddBox(lb, m_LanternPos + Vector3.up * 0.13f, new Vector3(0.16f, 0.02f, 0.16f), Quaternion.identity, Color.white);
@@ -1061,7 +1117,7 @@ namespace PumpkinCarving
 
         void OnDestroy()
         {
-            foreach (var c in m_Canvases) c.Dispose();
+            foreach (var rt in m_Baked) if (rt != null) { rt.Release(); ObjectUtil.SafeDestroy(rt); }
             ProceduralBake.Release(m_GroundMacro);
             ProceduralBake.Release(m_GroundDetail);
             ProceduralBake.Release(m_Clouds);
