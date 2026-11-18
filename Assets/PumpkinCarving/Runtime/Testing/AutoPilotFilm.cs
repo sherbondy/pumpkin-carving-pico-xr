@@ -301,9 +301,11 @@ namespace PumpkinCarving
             // Your hands, reaching for the pumpkin.
             Pose(Front(0.62f, 0.3f));
             Mark("hands", "NEW  ·  Your hands stay in sight: real in your room, glowing here");
+            HandVisuals.UseTestPoses = true;
             LateStill("10c_hands", 2.2f);
             yield return HoldHands(2.4f, false, 0.0f, true);
             yield return HoldHands(2.0f, false, 0.04f, true);
+            HandVisuals.UseTestPoses = false;
 
             // The spider, hanging from the lantern post's arm.
             var hollow = FindFirstObjectByType<SpookyHollow>();

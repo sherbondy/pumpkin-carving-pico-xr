@@ -6,7 +6,7 @@ Shader "PumpkinCarving/HandGhost"
     {
         _Color ("Color", Color) = (0.78, 0.86, 1.0, 0.22)
         _Rim ("Rim", Color) = (0.86, 0.92, 1.0, 0.85)
-        _FadeY ("Fade out along the mesh's y (forearm)", Float) = 0
+        _FadeY ("Fade out along uv.y (forearm)", Float) = 0
     }
 
     SubShader
@@ -76,7 +76,7 @@ Shader "PumpkinCarving/HandGhost"
                 float _FadeY;
             CBUFFER_END
 
-            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; float fade : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
 
             V vert(A v)
@@ -88,8 +88,8 @@ Shader "PumpkinCarving/HandGhost"
                 // Same maths as the depth pass, so ZTest LEqual keeps exactly the front surface.
                 o.positionCS = TransformObjectToHClip(v.positionOS.xyz);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
-                // The forearm (a unit cylinder from the wrist, y 0 → 1) fades away up the arm.
-                o.fade = _FadeY > 0.5 ? saturate(1.0 - v.positionOS.y) : 1.0;
+                // The forearm (uv.y 0 at the wrist → 1 up the arm) fades away.
+                o.fade = _FadeY > 0.5 ? saturate(1.0 - v.uv.y) : 1.0;
                 return o;
             }
 

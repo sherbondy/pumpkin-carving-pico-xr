@@ -21,6 +21,54 @@ namespace PumpkinCarving
         public ControllerState LeftController { get; } = new ControllerState();
         public ControllerState RightController { get; } = new ControllerState();
         public bool HandsActive { get; private set; }
+
+#if ENABLE_PICO_XR_SDK
+        HandJointLocations m_LateLocations = new HandJointLocations();
+        float m_VstOffset = -1f;
+
+        public bool LatestHandJoints(bool left, Vector3[] positions, Quaternion[] rotations)
+        {
+            if (!HandsActive || IsEmulator) return false;
+            bool ok;
+            try { ok = PXR_HandTracking.GetJointLocations(left ? HandType.HandLeft : HandType.HandRight, ref m_LateLocations); }
+            catch (Exception) { ok = false; }
+            if (!ok || m_LateLocations.isActive == 0 || m_LateLocations.jointLocations == null) return false;
+            int n = Mathf.Min(m_LateLocations.jointLocations.Length, Mathf.Min(positions.Length, rotations.Length));
+            for (int i = 0; i < n; i++)
+            {
+                var loc = m_LateLocations.jointLocations[i];
+                positions[i] = ToWorld(loc.pose.Position.ToVector3());
+                rotations[i] = ToWorld(loc.pose.Orientation.ToQuat());
+            }
+            return true;
+        }
+
+        public float PassthroughNearOffset
+        {
+            get
+            {
+                if (m_VstOffset < 0f)
+                {
+                    try { m_VstOffset = Mathf.Clamp(PXR_Plugin.System.UPxr_VstModelOffset(), 0f, 0.1f); }
+                    catch (Exception) { m_VstOffset = 0.03f; }
+                    Debug.Log($"[PicoPlatform] Passthrough near offset {m_VstOffset * 1000f:F0} mm");
+                }
+                return m_VstOffset;
+            }
+        }
+
+        public float HandScale(bool left)
+        {
+            float scale = 0f;
+            try { if (!PXR_HandTracking.GetHandScale(left ? HandType.HandLeft : HandType.HandRight, ref scale)) scale = 0f; }
+            catch (Exception) { scale = 0f; }
+            return scale > 0.5f && scale < 1.6f ? scale : 0f;
+        }
+#else
+        public bool LatestHandJoints(bool left, Vector3[] positions, Quaternion[] rotations) => false;
+        public float PassthroughNearOffset => 0f;
+        public float HandScale(bool left) => 0f;
+#endif
         public bool EyeTrackingAvailable { get; private set; }
         public bool PassthroughSupported => true;
         public bool PassthroughEnabled { get; private set; }

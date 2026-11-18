@@ -18,6 +18,9 @@ namespace PumpkinCarving
         public ControllerState LeftController { get; } = new ControllerState();
         public ControllerState RightController { get; } = new ControllerState();
         public bool HandsActive => false;
+        public bool LatestHandJoints(bool left, Vector3[] positions, Quaternion[] rotations) => false;
+        public float PassthroughNearOffset => 0f;
+        public float HandScale(bool left) => 0f;
         public bool EyeTrackingAvailable => false;
         public bool PassthroughSupported => true;
         public bool PassthroughEnabled { get; private set; } = true;

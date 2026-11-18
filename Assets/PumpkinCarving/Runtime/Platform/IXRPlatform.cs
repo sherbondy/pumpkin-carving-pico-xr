@@ -85,6 +85,18 @@ namespace PumpkinCarving
         ControllerState LeftController { get; }
         ControllerState RightController { get; }
         bool HandsActive { get; }
+        /// <summary>
+        /// A hand's joints read again just before rendering (world space), so a drawn hand sits
+        /// where the real one is now. False when they aren't available (then use the HandState).
+        /// </summary>
+        bool LatestHandJoints(bool left, Vector3[] positions, Quaternion[] rotations);
+        /// <summary>
+        /// How far towards you passthrough shows nearby things (metres): a virtual hand meant to
+        /// line up with the camera image of your hand is moved back by this along your view.
+        /// </summary>
+        float PassthroughNearOffset { get; }
+        /// <summary>The tracked hand's size relative to the standard hand model (0 if unknown).</summary>
+        float HandScale(bool left);
 
         /// <summary>Eye gaze in world space. False when eye tracking is unavailable (head gaze is used then).</summary>
         bool TryGetGaze(out Ray gaze);

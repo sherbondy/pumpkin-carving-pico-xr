@@ -197,10 +197,12 @@ clearing.
   don't click. Look (or point) at a button and pinch. Pinching near a floating tool picks it up
   instead.
 - **Seeing your hands:** passthrough is the backdrop everything virtual is drawn over, so the app
-  rebuilds each tracked hand every frame from its joints (fingers, palm, thumb web and a stretch
-  of forearm) and draws it first as a see-through cut-out: wherever your hand is nearer than the
-  pumpkin, a tool or the panel, you see your real hand. In Spooky Hollow (no passthrough) the
-  same shape glows softly. Hands are never drawn into exports.
+  draws each tracked hand with the PICO SDK's own hand model (posed from the hand joints and
+  scaled to your hand, plus a stretch of forearm) as a soft see-through cut-out: wherever your
+  hand is nearer than the pumpkin, a tool or the panel, you see your real hand, feathered over
+  the last few millimetres and shifted by the system's passthrough offset so it lines up with
+  the camera image. In Spooky Hollow (no passthrough) the hand glows softly (without the
+  forearm). Hands are never drawn into exports.
 - **Turning the pumpkin:** only the tray turns it. Hold one of the two arrow buttons at the front
   of the tray (always on your side; they start slow and speed up), or pinch the tray's rim and
   drag. A pinch on the pumpkin itself does nothing.
@@ -378,8 +380,8 @@ OFL fonts (two Latin fonts and a Noto Sans CJK SC subset).
   headset. Everything else was developed in the Unity Editor and the PICO Emulator (PICO OS 6),
   which simulates eye-hand input but not real finger tracking, real eye gaze, VST colour
   effects or real plane/anchor data.
-- Hand cut-outs are built from tracked joints with a little margin, so their edge can trail a
-  fast-moving hand slightly. The PICO Emulator has no real fingers to check them against.
+- Hand cut-outs follow tracking, so their soft edge can trail a fast-moving hand slightly. The
+  PICO Emulator has no real fingers to check them against.
 - The night relight uses an overlay layer. The VST colour-adjustment API is tried first and
   isn't supported on the emulator.
 - Anchors that jump implausibly are released, and the station stays world-locked.

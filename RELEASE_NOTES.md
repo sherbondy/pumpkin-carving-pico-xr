@@ -36,8 +36,8 @@ pumpkin, photo designs and a library of your pumpkins.
    the tray and it snaps back into its slot.** Prefer the old way? Turn on **Fingertip** in the
    Carve tab.
 7. **You can always see your hands.** In your room, your real hands now show in front of the
-   pumpkin, tools and panel instead of disappearing behind them. In Spooky Hollow they glow
-   softly.
+   pumpkin, tools and panel instead of disappearing behind them, cut out with PICO's own hand
+   model and a soft edge. In Spooky Hollow they glow softly.
 8. **Pinching uses the headset's own detection.** Fewer accidental clicks, and buttons click
    when your fingers part, like the system UI.
 9. **Only the tray turns the pumpkin.** Pinching the pumpkin no longer spins it. Two
@@ -78,7 +78,7 @@ and on the PICO Emulator (PICO OS 6), including the photo picker, the permission
 every scripted scenario. The emulator can't simulate real fingers, so these need a pass on a
 headset:
 
-- **Hands:** how closely your real hands line up with their cut-outs (the shape is rebuilt from
-  tracked joints every frame, so expect a slightly soft edge while moving fast).
+- **Hands:** how closely your real hands line up with their cut-outs, especially the palm and
+  wrist edges, while moving fast.
 - **Pinch:** whether clicks and grabs feel right with the headset's pinch detection.
 - **Frame rate:** the volumetric carving does more GPU work per pixel than 1.0.

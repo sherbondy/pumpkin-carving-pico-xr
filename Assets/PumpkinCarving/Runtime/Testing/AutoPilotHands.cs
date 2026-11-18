@@ -15,6 +15,8 @@ namespace PumpkinCarving
         IEnumerator HandsCheck()
         {
             HandVisuals.IncludeSynthetic = true;
+            HandVisuals.UseTestPoses = true;
+            Debug.Log($"[HandsCheck] model: {(m_App.Hands.UsingSdkModel ? "PICO SDK hand" : "capsule hand")}");
             var l = m_App.Platform.LeftHand;
             var r = m_App.Platform.RightHand;
             yield return Wait(1f);
@@ -24,15 +26,26 @@ namespace PumpkinCarving
             LateStep("hands_room", 2f);
             yield return HoldHands(8f, real);
             Debug.Log($"[HandsCheck] room: drawn={m_App.Hands.DrawnHands}");
+            // Both hands upright, palms towards you, in front of the pumpkin (the wrist and palm
+            // edges show best this way).
+            Step("hands_palms_start");
+            LateStep("hands_palms", 2f);
+            for (float t = 0f; t < 8f; t += Time.deltaTime)
+            {
+                if (!real) PosePalmsUp();
+                yield return null;
+            }
+            if (!real) { m_App.Platform.LeftHand.Tracked = false; m_App.Platform.RightHand.Tracked = false; }
             m_App.Environment.SetMode(WorldMode.Immersive);
             yield return Wait(3f);
-            Pose(Front(0.55f, 0.2f));
-            LateStep("hands_hollow", 2f);
-            yield return HoldHands(8f, real);
+            Pose(Front(0.62f, 0.3f));
+            LateStep("hands_hollow", 2.2f);
+            yield return HoldHands(8f, real, 0f, true); // as the film's Hollow shot
             Debug.Log($"[HandsCheck] hollow: drawn={m_App.Hands.DrawnHands}");
             m_App.Environment.SetMode(WorldMode.Passthrough);
             yield return Wait(2f);
             HandVisuals.IncludeSynthetic = false;
+            HandVisuals.UseTestPoses = false;
         }
 
         /// <summary>Takes a STEP capture <paramref name="after"/> seconds from now, once that frame's hands are queued.</summary>
@@ -103,6 +116,26 @@ namespace PumpkinCarving
             }
         }
 
+        /// <summary>Both hands upright on the line of sight to the pumpkin, palms facing you.</summary>
+        void PosePalmsUp()
+        {
+            var head = m_App.Head.transform.position;
+            var c = m_App.Bench.PumpkinCenter;
+            var to = c - head;
+            var flat = new Vector3(to.x, 0f, to.z).normalized;
+            var right = Vector3.Cross(Vector3.up, flat);
+            var mid = head + to.normalized * 0.42f;
+            for (int side = 0; side < 2; side++)
+            {
+                bool left = side == 0;
+                float s = left ? -1f : 1f;
+                var wrist = mid + right * (s * 0.085f) + Vector3.down * 0.07f;
+                // Fingers up, the back of the hand away from you.
+                var rot = Quaternion.LookRotation(Vector3.up, flat) * Quaternion.Euler(0f, 0f, -s * 8f);
+                PoseHand(left ? m_App.Platform.LeftHand : m_App.Platform.RightHand, left, wrist, rot, 0.12f, 0.1f);
+            }
+        }
+
         /// <summary>
         /// Writes a plausible hand into <paramref name="h"/> (tests and the film only): wrist at
         /// <paramref name="wrist"/>, fingers along the rotation's forward, back of the hand along its
@@ -155,6 +188,23 @@ namespace PumpkinCarving
             Set((int)HandJointId.ThumbProx, tProx, 0.0105f);
             Set((int)HandJointId.ThumbDist, tDist, 0.0095f);
             Set((int)HandJointId.ThumbTip, tDist + t3 * 0.026f, 0.0085f);
+            // Each bone turned to point at the next joint (back of the hand up), as tracking reports
+            // them: the SDK hand model is posed from these rotations.
+            void Aim(HandJointId from, HandJointId to)
+            {
+                var d = h.Joints[(int)to] - h.Joints[(int)from];
+                if (d.sqrMagnitude > 1e-8f) h.Rotations[(int)from] = Quaternion.LookRotation(d, up);
+            }
+            for (int f = 0; f < 4; f++)
+            {
+                var b = (HandJointId)((int)HandJointId.IndexMeta + f * 5);
+                for (int k = 0; k < 4; k++) Aim(b + k, b + k + 1);
+                h.Rotations[(int)b + 4] = h.Rotations[(int)b + 3];
+            }
+            Aim(HandJointId.ThumbMeta, HandJointId.ThumbProx);
+            Aim(HandJointId.ThumbProx, HandJointId.ThumbDist);
+            Aim(HandJointId.ThumbDist, HandJointId.ThumbTip);
+            h.Rotations[(int)HandJointId.ThumbTip] = h.Rotations[(int)HandJointId.ThumbDist];
             h.Tracked = true;
             h.Synthetic = false;
         }
