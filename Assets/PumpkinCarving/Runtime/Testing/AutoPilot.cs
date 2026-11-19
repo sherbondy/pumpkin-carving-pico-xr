@@ -90,6 +90,7 @@ namespace PumpkinCarving
                 case "hollow": yield return HollowTour(); break;
                 case "stencils": yield return StencilGallery(); break;
                 case "film": yield return Film(); break;
+                case "poster": yield return Poster(); break;
                 case "lit": yield return StencilTour(); break;
                 case "probe": yield return Probe(); break;
                 case "zfight": yield return ZFightCheck(); break;

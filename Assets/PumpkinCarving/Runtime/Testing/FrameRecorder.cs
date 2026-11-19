@@ -31,6 +31,9 @@ namespace PumpkinCarving
             Recording = true;
         }
 
+        /// <summary>Stills only: the camera to render, without recording frames.</summary>
+        public void Use(Camera cam) => m_Cam = cam;
+
         public void End()
         {
             Recording = false;
