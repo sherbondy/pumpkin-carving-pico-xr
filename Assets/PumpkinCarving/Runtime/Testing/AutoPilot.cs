@@ -21,6 +21,10 @@ namespace PumpkinCarving
             public string CaptureDir;
             public bool Quit;
             public float Pace = 1f;
+            /// <summary>Film stills' size (-autopilotStillSize WxH); twice the default for store screenshots.</summary>
+            public int StillWidth = 2560, StillHeight = 1440;
+            /// <summary>Film without writing its frames (-autopilotNoFrames): just the stills, much faster.</summary>
+            public bool NoFrames;
         }
 
         PumpkinApp m_App;
@@ -32,13 +36,20 @@ namespace PumpkinCarving
         public static Spec FromLaunchArgs()
         {
             string scenario = null, capture = null;
-            bool quit = false;
+            bool quit = false, noFrames = false;
+            int stillW = 2560, stillH = 1440;
             var args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "-autopilot" && i + 1 < args.Length) scenario = args[i + 1];
                 if (args[i] == "-autopilotCapture" && i + 1 < args.Length) capture = args[i + 1];
                 if (args[i] == "-autopilotQuit") quit = true;
+                if (args[i] == "-autopilotNoFrames") noFrames = true;
+                if (args[i] == "-autopilotStillSize" && i + 1 < args.Length)
+                {
+                    var wh = args[i + 1].Split('x');
+                    if (wh.Length == 2 && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h)) { stillW = w; stillH = h; }
+                }
             }
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
@@ -57,7 +68,7 @@ namespace PumpkinCarving
             catch (Exception e) { Debug.LogWarning("[AutoPilot] intent read failed: " + e.Message); }
 #endif
             if (string.IsNullOrEmpty(scenario)) return null;
-            return new Spec { Scenario = scenario, CaptureDir = capture, Quit = quit };
+            return new Spec { Scenario = scenario, CaptureDir = capture, Quit = quit, StillWidth = stillW, StillHeight = stillH, NoFrames = noFrames };
         }
 
         public void Run(PumpkinApp app, Spec spec)
@@ -965,6 +976,7 @@ namespace PumpkinCarving
                 yield break;
             }
             m_Recorder = gameObject.AddComponent<FrameRecorder>();
+            m_Recorder.WriteFrames = !m_Spec.NoFrames;
             var bench = m_App.Bench;
             // A clean library (the Editor's), spooks and spiders on.
             foreach (var e in new List<LibraryEntry>(m_App.Library.Entries)) m_App.Library.Delete(e);
@@ -1262,7 +1274,7 @@ namespace PumpkinCarving
         }
 
         void Still(string name) =>
-            m_Recorder?.Still(Path.Combine(m_Spec.CaptureDir, "stills", name + ".png"), 2560, 1440);
+            m_Recorder?.Still(Path.Combine(m_Spec.CaptureDir, "stills", name + ".png"), m_Spec.StillWidth, m_Spec.StillHeight);
 
         Pose PanelView(float dist)
         {

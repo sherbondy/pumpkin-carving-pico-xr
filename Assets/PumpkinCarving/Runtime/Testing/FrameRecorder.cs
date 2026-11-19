@@ -13,6 +13,8 @@ namespace PumpkinCarving
     {
         public int Width = 1920, Height = 1080;
         public float FieldOfView = 50f;
+        /// <summary>False: keep the fixed clock and count frames, but write only stills.</summary>
+        public bool WriteFrames = true;
         public bool Recording { get; private set; }
         public int Frames { get; private set; }
 
@@ -43,6 +45,7 @@ namespace PumpkinCarving
         void LateUpdate()
         {
             if (!Recording || m_Cam == null) return;
+            if (!WriteFrames) { Frames++; return; }
             var tex = Render(Width, Height);
             File.WriteAllBytes(Path.Combine(m_Dir, $"frame_{Frames++:D5}.jpg"), tex.EncodeToJPG(94));
         }
