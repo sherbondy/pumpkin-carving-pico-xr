@@ -8,12 +8,10 @@ namespace PumpkinCarving
     /// <summary>
     /// A carving tool you can pick up. It floats: it rests on the rack, stays in the air where you
     /// let go of it, and never follows your hand on its own.
-    ///  - Pinch the handle to use it: the tool moves with your hand.
-    ///  - Pinch the head (blade, scoop, nib...) to place it: it moves but doesn't carve. Let go with
-    ///    its tip near the pumpkin and it parks there, pointing in; the marked region it's parked in
-    ///    glows. Picking a parked tool up by the handle then works in precision mode: your hand's
-    ///    motion is scaled down and the tool stays within reach of where you parked it (and inside
-    ///    that region).
+    ///  - Pinch it anywhere (blade or handle, a generous reach) and it's yours to use, held just as
+    ///    you took it (it never jumps or turns in your hand).
+    ///  - Let go with its tip at the pumpkin and it parks there, pointing in; the marked region it's
+    ///    parked in glows (and a parked tool keeps to that region when you pick it up again).
     /// A ray pinch on a tool from afar brings it to your hand; on the emulator a click picks it as
     /// the tool the cursor carves with.
     /// </summary>
@@ -33,6 +31,12 @@ namespace PumpkinCarving
         GameObject m_Model;
         float m_Size = -1f;
         StampShape m_Stamp;
+        string m_Text;
+        /// <summary>Gliding back to its slot after being let go over the tray.</summary>
+        public bool Returning { get; set; }
+        Pose m_LastDrawn;
+        bool m_WasStuck;
+        float m_Rejoin = 1f;
         Pose m_Offset;              // tool pose in the grab frame
         Pose m_StartTool, m_StartGrab;
         Vector3 m_ParkPoint;
@@ -56,7 +60,7 @@ namespace PumpkinCarving
             t.m_Collider = go.AddComponent<CapsuleCollider>();
             t.m_Collider.direction = 2;
             t.m_Collider.isTrigger = true;
-            t.Rebuild(1f, StampShape.Star);
+            t.Rebuild(1f, StampShape.Star, null);
             return t;
         }
 
@@ -64,13 +68,29 @@ namespace PumpkinCarving
         public float Length => CarveTools.Get(Tool).HeadLength * Mathf.Max(m_Size, 0.5f) + CarveTools.Get(Tool).HandleLength;
         float HeadReach => Mathf.Max(CarveTools.Get(Tool).HeadLength * Mathf.Max(m_Size, 0.5f), 0.025f);
 
-        public void Rebuild(float size, StampShape stamp)
+        float m_DockScale = 1f;
+
+        public void Rebuild(float size, StampShape stamp, string text)
         {
-            if (Mathf.Approximately(size, m_Size) && stamp == m_Stamp && m_Model != null) return;
+            if (Tool != CarveTool.Stamp) { stamp = StampShape.Star; text = null; }
+            if (Mathf.Approximately(size, m_Size) && stamp == m_Stamp && text == m_Text && m_Model != null) return;
             m_Size = size;
             m_Stamp = stamp;
+            m_Text = text;
             if (m_Model != null) Destroy(m_Model);
-            m_Model = CarveTools.BuildModel(Tool, stamp, transform, size);
+            m_Model = CarveTools.BuildModel(Tool, stamp, transform, size, text);
+            // A word's cutter is wide: on the tray it's shown small enough to fit its slot.
+            m_DockScale = 1f;
+            if (Tool == CarveTool.Stamp)
+            {
+                var b = new Bounds();
+                bool any = false;
+                foreach (var r in m_Model.GetComponentsInChildren<Renderer>())
+                {
+                    if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                }
+                if (any) m_DockScale = Mathf.Min(1f, 0.055f / Mathf.Max(0.001f, Mathf.Max(b.size.x, b.size.y)));
+            }
             float len = Length;
             m_Collider.radius = Tool == CarveTool.Stamp ? 0.03f * size : 0.022f;
             m_Collider.height = len + 0.02f;
@@ -86,7 +106,8 @@ namespace PumpkinCarving
             float len = Length;
             float along = z < 0f ? -z : z > len ? z - len : 0f;
             distance = Mathf.Sqrt(r * r + along * along);
-            float reach = Tool == CarveTool.Stamp ? 0.05f : 0.035f;
+            // A generous reach: a pinch near any part of the tool takes it.
+            float reach = Tool == CarveTool.Stamp ? 0.06f : 0.045f;
             if (distance > reach) return ToolHold.None;
             return z < HeadReach ? ToolHold.Head : ToolHold.Handle;
         }
@@ -96,33 +117,39 @@ namespace PumpkinCarving
         public void Grab(Pointer p, ToolHold part, bool flyIn)
         {
             HeldBy = p;
-            Hold = part;
+            // However it was taken (blade or handle), it's used the same way.
+            Hold = ToolHold.Handle;
             Docked = false;
+            Returning = false;
             var grab = GrabPose(p);
             if (flyIn)
             {
-                // Comes to your hand from afar: handle in your pinch, pointing where your hand does.
+                // Brought to your hand from afar: handle in your pinch, pointing where your hand does.
                 float grip = HeadReach + 0.03f;
                 m_Offset = new Pose(new Vector3(0f, -0.01f, grip), Quaternion.Euler(20f, 0f, 0f));
                 m_FlyFrom = new Pose(transform.position, transform.rotation);
                 m_FlyIn = 0f;
-                Precision = false;
+                m_FlyTime = 0.25f;
             }
             else
             {
-                // Taken as it lies, so it doesn't jump in your hand.
+                // Taken as it lies, however you hold it: it doesn't jump or turn in your hand.
                 var inv = Quaternion.Inverse(grab.rotation);
                 m_Offset = new Pose(inv * (transform.position - grab.position), inv * transform.rotation);
                 m_FlyIn = 1f;
-                Precision = part == ToolHold.Handle && Parked;
             }
+            Precision = false;
+            // A tool picked up off the pumpkin keeps to the region it was parked in.
+            if (!Parked) ParkRegion = 0;
+            Parked = false;
             m_StartTool = new Pose(transform.position, transform.rotation);
             m_StartGrab = grab;
-            if (part == ToolHold.Head || !Precision) Parked = false;
             m_HasSmooth = false;
-            AudioDirector.Instance?.Play(Sfx.Snap, transform.position, part == ToolHold.Head ? 1.3f : 1.1f, 0.35f);
+            AudioDirector.Instance?.Play(Sfx.Snap, transform.position, 1.1f, 0.35f);
             InputHub.Instance?.Platform?.Haptic(p.IsRight, 0.3f, 0.03f);
         }
+
+        float m_FlyTime = 0.25f;
 
         public void Release()
         {
@@ -137,7 +164,7 @@ namespace PumpkinCarving
             var middle = transform.position - transform.forward * ((spec.HeadLength + spec.HandleLength) * 0.5f * m_Size);
             float pen = pk.Penetration(transform.position, out var uv);
             float toPumpkin = (transform.position - pk.transform.position).magnitude;
-            if (part == ToolHold.Head && pen > -0.04f && pen < 0.02f)
+            if (pen > -0.02f && pen < pk.Shape.Thickness * pk.transform.lossyScale.x + 0.02f)
             {
                 // Parked on the pumpkin: tip just off the skin, pointing in.
                 var n = pk.SurfaceNormal(uv);
@@ -161,6 +188,7 @@ namespace PumpkinCarving
             {
                 // Let go over the tray (or just beside it): it snaps back into its slot.
                 Rack.Dock(this);
+                Returning = true;
                 AudioDirector.Instance?.Play(Sfx.Snap, transform.position, 0.9f, 0.4f);
                 if (p != null) InputHub.Instance?.Platform?.Haptic(p.IsRight, 0.25f, 0.03f);
                 return;
@@ -172,7 +200,7 @@ namespace PumpkinCarving
             if (p != null) InputHub.Instance?.Platform?.Haptic(p.IsRight, 0.15f, 0.02f);
         }
 
-        public void SetDocked() { Docked = true; Parked = false; HeldBy = null; Hold = ToolHold.None; m_FlyIn = 1f; }
+        public void SetDocked() { Docked = true; Parked = false; ParkRegion = 0; HeldBy = null; Hold = ToolHold.None; m_FlyIn = 1f; }
         public void SetFloating() { Docked = false; Parked = false; }
 
         static Pose GrabPose(Pointer p) => new Pose(p.GrabPoint, p.GrabRotation);
@@ -200,7 +228,7 @@ namespace PumpkinCarving
             }
             if (m_FlyIn < 1f)
             {
-                m_FlyIn = Mathf.Min(1f, m_FlyIn + dt / 0.25f);
+                m_FlyIn = Mathf.Min(1f, m_FlyIn + dt / m_FlyTime);
                 float e = MathUtil.EaseOutCubic(m_FlyIn);
                 pos = Vector3.Lerp(m_FlyFrom.position, pos, e);
                 rot = Quaternion.Slerp(m_FlyFrom.rotation, rot, e);
@@ -216,18 +244,41 @@ namespace PumpkinCarving
 
         public bool FlyingIn => m_FlyIn < 1f;
 
-        /// <summary>Moves the model to where it is drawn (a knife stuck in its slot stays there).</summary>
-        public void Present(Pose? stuck, bool selected)
+        /// <summary>
+        /// Moves the model to where it is drawn: where the tool is working (or backing out) while it
+        /// does, else in the hand, gliding back there once it's done. Highlight plates are a tray
+        /// thing: only on docked tools, and none while any tool is in a hand.
+        /// </summary>
+        public void Present(Pose? stuck, bool selected, bool anyHeld)
         {
             if (m_Model == null) return;
             var t = m_Model.transform;
-            if (stuck.HasValue) t.SetPositionAndRotation(stuck.Value.position, stuck.Value.rotation);
+            float scale = Docked && HeldBy == null ? m_DockScale : 1f;
+            t.localScale = Vector3.MoveTowards(t.localScale, Vector3.one * scale, Time.deltaTime * 4f);
+            if (stuck.HasValue)
+            {
+                t.SetPositionAndRotation(stuck.Value.position, stuck.Value.rotation);
+                m_LastDrawn = stuck.Value;
+                m_WasStuck = true;
+            }
             else
             {
+                if (m_WasStuck) { m_WasStuck = false; m_Rejoin = 0f; }
                 // Resting tools breathe a little so they read as floating.
-                float bob = HeldBy == null && !Parked ? Mathf.Sin(Time.time * 1.3f + m_Phase) * 0.002f : 0f;
-                t.SetPositionAndRotation(transform.position + Vector3.up * bob, transform.rotation);
+                float bob = HeldBy == null && !Parked && !Docked ? Mathf.Sin(Time.time * 1.3f + m_Phase) * 0.002f : 0f;
+                var pos = transform.position + Vector3.up * bob;
+                var rot = transform.rotation;
+                if (m_Rejoin < 1f && HeldBy != null)
+                {
+                    m_Rejoin = Mathf.Min(1f, m_Rejoin + Time.deltaTime / 0.15f);
+                    float e = MathUtil.EaseOutCubic(m_Rejoin);
+                    pos = Vector3.Lerp(m_LastDrawn.position, pos, e);
+                    rot = Quaternion.Slerp(m_LastDrawn.rotation, rot, e);
+                }
+                else m_Rejoin = 1f;
+                t.SetPositionAndRotation(pos, rot);
             }
+            if (anyHeld || !Docked) { selected = false; m_Hover = 0f; }
             float target = selected || m_Hover > 0f ? 1f : 0f;
             m_Hover = Mathf.MoveTowards(m_Hover, 0f, Time.deltaTime * 4f);
             if (m_Glow == null)
@@ -240,11 +291,11 @@ namespace PumpkinCarving
             m_Glow.transform.localPosition = new Vector3(0f, -0.006f, -Length / 2f);
             m_Glow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             m_Glow.Glow = new Color(1f, 0.6f, 0.2f, 0.5f * target);
-            m_Glow.SetVisible(target > 0.01f && HeldBy == null);
+            m_Glow.SetVisible(target > 0.01f && HeldBy == null && Docked);
             m_Glow.Apply();
         }
 
-        public void OnHover(Pointer p, in RaycastHit hit) { m_Hover = 1f; }
+        public void OnHover(Pointer p, in RaycastHit hit) { if (Docked && (Rack == null || !Rack.IsHolding(p))) m_Hover = 1f; }
         public void OnHoverExit(Pointer p) { }
         public void OnSelect(Pointer p, in RaycastHit hit) => Rack.OnRaySelect(this, p);
         public void OnDrag(Pointer p) { }
@@ -252,8 +303,8 @@ namespace PumpkinCarving
     }
 
     /// <summary>
-    /// The tool rack: a little wooden tray beside the turntable (on your right; the panel is on the
-    /// left) where the tools rest, handles towards you. Grabs the tools for pinching hands and
+    /// The tool rack: a little wooden tray beside the turntable on your right, under the panel,
+    /// where the tools rest, handles towards you. Grabs the tools for pinching hands and
     /// controllers, hands the held ones to the carving controller, and lights up the marked region
     /// a tool is being placed at.
     /// </summary>
@@ -322,6 +373,7 @@ namespace PumpkinCarving
         public void Dock(FloatingTool t, bool instant = false)
         {
             t.SetDocked();
+            t.Returning = !instant;
             if (instant)
             {
                 var pose = SlotPose(t);
@@ -425,7 +477,7 @@ namespace PumpkinCarving
                 into.Add(new CarvingController.Contact
                 {
                     P = t.HeldBy, Tool = t.Tool, Tip = t.transform.position, Axis = t.transform.forward, Up = t.transform.up,
-                    Region = t.Precision && t.ParkRegion > 0 ? t.ParkRegion : -1, Size = m_App.Carving.SizeScale, Held = t,
+                    Region = t.ParkRegion > 0 ? t.ParkRegion : -1, Size = m_App.Carving.SizeScale, Held = t,
                 });
             }
         }
@@ -435,7 +487,7 @@ namespace PumpkinCarving
             float dt = Time.deltaTime;
             foreach (var t in m_Tools)
             {
-                t.Rebuild(m_App.Carving != null ? m_App.Carving.SizeScale : 1f, m_App.Carving != null ? m_App.Carving.Stamp : StampShape.Star);
+                t.Rebuild(m_App.Carving != null ? m_App.Carving.SizeScale : 1f, m_App.Carving != null ? m_App.Carving.Stamp : StampShape.Star, m_App.Carving?.StampText);
                 t.UpdateHeld(dt);
             }
         }
@@ -456,20 +508,27 @@ namespace PumpkinCarving
             var pk = ctrl != null ? ctrl.Target : null;
             int hint = 0;
             float amount = 0f;
+            bool anyHeld = false;
+            foreach (var t in m_Tools) if (t.HeldBy != null) anyHeld = true;
             foreach (var t in m_Tools)
             {
                 if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
                 if (t.Docked && t.HeldBy == null)
                 {
-                    // Docked tools glide back to (and stay on) their slot as the tray moves.
+                    // Docked tools ride with the tray, exactly; one just let go glides back first.
                     var pose = SlotPose(t);
-                    float k = MathUtil.Damp(10f, Time.deltaTime);
-                    t.transform.SetPositionAndRotation(Vector3.Lerp(t.transform.position, pose.position, k), Quaternion.Slerp(t.transform.rotation, pose.rotation, k));
+                    if (t.Returning)
+                    {
+                        float k = MathUtil.Damp(12f, Time.deltaTime);
+                        t.transform.SetPositionAndRotation(Vector3.Lerp(t.transform.position, pose.position, k), Quaternion.Slerp(t.transform.rotation, pose.rotation, k));
+                        if (Vector3.Distance(t.transform.position, pose.position) < 0.002f && Quaternion.Angle(t.transform.rotation, pose.rotation) < 1f) t.Returning = false;
+                    }
+                    else t.transform.SetPositionAndRotation(pose.position, pose.rotation);
                 }
                 Pose? stuck = null;
                 if (ctrl != null && ctrl.StuckPoses.TryGetValue(t, out var sp)) stuck = sp;
                 bool selected = ctrl != null && !ctrl.FingertipTools && ctrl.Tool == t.Tool && t.Docked && RayOnly();
-                t.Present(stuck, selected);
+                t.Present(stuck, selected, anyHeld);
                 // Which marked region is this tool near? (Placing glows most, a parked tool a little.)
                 if (pk == null || ctrl.Regions == null || !ctrl.Regions.HasRegions || t.Docked) continue;
                 float strength = t.Hold == ToolHold.Head ? 1f : t.Hold == ToolHold.Handle ? 0.7f : t.Parked ? 0.45f : 0f;

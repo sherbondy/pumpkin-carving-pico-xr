@@ -22,7 +22,7 @@ namespace PumpkinCarving
         public int Priority => 2;
         public event Action<Pumpkin> PumpkinSpawned;
 
-        Transform m_Stand;
+        Transform m_Stand, m_Riser;
         GameObject m_ShadowCatcher;
         BoxCollider m_Support;
         float m_Spin, m_SpinVelocity;
@@ -66,6 +66,10 @@ namespace PumpkinCarving
             m_Stand = new GameObject("StumpPedestal").transform;
             m_Stand.SetParent(transform, false);
             BuildStump(m_Stand);
+            // On a table, raising the platform puts it on a turned wooden riser instead.
+            m_Riser = new GameObject("TableRiser").transform;
+            m_Riser.SetParent(transform, false);
+            BuildRiser(m_Riser);
 
             Turntable = new GameObject("Turntable").transform;
             Turntable.SetParent(transform, false);
@@ -177,6 +181,32 @@ namespace PumpkinCarving
             cap.AddComponent<MeshRenderer>().sharedMaterial = top;
         }
 
+        void BuildRiser(Transform root)
+        {
+            var wood = PumpkinAssets.NewMaterial("PumpkinCarving/EnvLit", "RiserWood");
+            wood.SetColor("_BaseColor", new Color(0.46f, 0.28f, 0.15f));
+            wood.SetFloat("_Pattern", 9);
+            wood.SetFloat("_PatternScale", 0.8f);
+            wood.SetFloat("_Rough", 0.55f);
+            // Unit height, scaled in Y: a foot, a slim waist and a top plate under the turntable.
+            Vector2 Profile(float t)
+            {
+                if (t < 0.15f) return new Vector2(Mathf.Lerp(0f, 0.15f, t / 0.15f), 0f);
+                if (t < 0.85f)
+                {
+                    float y = (t - 0.15f) / 0.7f;
+                    float r = Mathf.Lerp(0.15f, 0.11f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(y * 3f))) + (y > 0.66f ? Mathf.SmoothStep(0f, 1f, (y - 0.66f) / 0.34f) * 0.05f : 0f);
+                    return new Vector2(r, y);
+                }
+                return new Vector2(Mathf.Lerp(0.16f, 0f, (t - 0.85f) / 0.15f), 1f);
+            }
+            var body = new GameObject("RiserBody");
+            body.transform.SetParent(root, false);
+            body.AddComponent<MeshFilter>().sharedMesh = ProcMesh.Lathe("Riser", Profile, 48, 24);
+            body.AddComponent<MeshRenderer>().sharedMaterial = wood;
+            root.gameObject.SetActive(false);
+        }
+
         /// <summary>height = 0 means the turntable sits directly on the surface.</summary>
         public void SetPedestal(float height, bool realSurface)
         {
@@ -203,9 +233,14 @@ namespace PumpkinCarving
         {
             float below = m_VirtualSupport ? Mathf.Max(0f, transform.position.y) : 0f;
             float h = PedestalHeight + below;
-            m_Stand.gameObject.SetActive(h > 0.05f);
+            // A raised platform on a real table stands on a riser; on the floor (or in the Hollow,
+            // where the table is out of sight) on the stump.
+            bool riser = !m_VirtualSupport && transform.position.y >= 0.3f;
+            m_Stand.gameObject.SetActive(!riser && h > 0.05f);
             m_Stand.localPosition = new Vector3(0f, -below, 0f);
             m_Stand.localScale = new Vector3(1f, Mathf.Max(0.01f, h), 1f);
+            m_Riser.gameObject.SetActive(riser && h > 0.008f);
+            m_Riser.localScale = new Vector3(1f, Mathf.Max(0.005f, h), 1f);
         }
 
         public void SetShadowCatcher(bool on) => m_ShadowCatcher.SetActive(on);

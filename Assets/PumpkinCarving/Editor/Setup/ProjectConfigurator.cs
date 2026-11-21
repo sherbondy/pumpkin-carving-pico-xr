@@ -27,8 +27,8 @@ namespace PumpkinCarving.EditorTools
         public const string ProductName = "Carve-o-Lantern";
         public const string CompanyName = "Pumpkin Carving Studio";
         public const string AppId = "com.pumpkincarving.carveolantern";
-        public const string Version = "1.1.0";
-        public const int VersionCode = 2;
+        public const string Version = "1.2.0";
+        public const int VersionCode = 3;
         const string SettingsDir = "Assets/PumpkinCarving/Settings";
 
         [MenuItem("Pumpkin Carving/Configure Project (PICO XR)")]

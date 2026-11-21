@@ -81,8 +81,21 @@ namespace PumpkinCarving
                 Finish(null, e.Message);
             }
 #else
-            Finish(PhotoDesigner.TestPicture(), null);
+            Finish(EditorPicture(), null);
 #endif
+        }
+
+        /// <summary>In the Editor: the picture named by <c>-autopilotPhoto &lt;file&gt;</c>, else the generated test picture.</summary>
+        static Texture2D EditorPicture()
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+            {
+                if (args[i] != "-autopilotPhoto" || !File.Exists(args[i + 1])) continue;
+                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (tex.LoadImage(File.ReadAllBytes(args[i + 1]), false)) return tex;
+            }
+            return PhotoDesigner.TestPicture();
         }
 
         /// <summary>From the Android activity: "ok:&lt;path&gt;", "cancel" or "error:&lt;message&gt;".</summary>

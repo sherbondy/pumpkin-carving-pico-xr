@@ -99,13 +99,133 @@ namespace PumpkinCarving
             return r;
         }
 
+        static Sdf Union(Sdf a, Sdf b) => p => Mathf.Min(a(p), b(p));
+
+        /// <summary>
+        /// A stroked SVG path ending in a solid, symmetric arrowhead laid on the path's end tangent
+        /// (the stroke stops at the head's base, so the head reads as a full arrow at any size).
+        /// </summary>
+        static Sdf SvgArrow(float w, float h, float width, string d)
+        {
+            float s = 2f / Mathf.Max(w, h) * 0.9f;
+            var lines = SvgPath.Parse(d);
+            var pts = new List<Vector2>();
+            foreach (var q in lines[lines.Count - 1]) pts.Add(new Vector2((q.x - w / 2f) * s, (h / 2f - q.y) * s));
+            var tip = pts[pts.Count - 1];
+            // The direction of travel at the end, from a short way back along the path.
+            var back = pts[Mathf.Max(0, pts.Count - 2)];
+            var dir = (tip - back).normalized;
+            var side = new Vector2(-dir.y, dir.x);
+            float len = width * s * 2.6f, half = width * s * 1.9f;
+            // The head's tip sits a little past the path's end; the stroke stops inside the head.
+            var apex = tip + dir * len * 0.45f;
+            var bas = apex - dir * len;
+            var head = new[] { apex, bas + side * half, bas - side * half };
+            float cut = len * 0.75f;
+            // Trim the stroke's last stretch (it ends inside the head, 0.3 of a head short of the path's end).
+            float run = 0f;
+            int keep = pts.Count - 1;
+            for (int i = pts.Count - 1; i > 0; i--)
+            {
+                run += (pts[i] - pts[i - 1]).magnitude;
+                keep = i - 1;
+                if (run >= len * 0.3f) break;
+            }
+            pts.RemoveRange(keep + 1, pts.Count - keep - 1);
+            pts.Add(apex - dir * cut);
+            float hw = width * 0.5f * s;
+            return p =>
+            {
+                float best = Poly(p, head);
+                for (int i = 0; i + 1 < pts.Count; i++)
+                {
+                    var a = pts[i]; var ab = pts[i + 1] - a;
+                    float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-9f));
+                    best = Mathf.Min(best, (p - a - ab * t).magnitude - hw);
+                }
+                return best;
+            };
+        }
+
+        /// <summary>A filled dot at (cx, cy) in a <paramref name="w"/> x <paramref name="h"/> SVG view box.</summary>
+        static Sdf Dot(float w, float h, float cx, float cy, float r)
+        {
+            float s = 2f / Mathf.Max(w, h);
+            var c = new Vector2((cx - w / 2f) * s, (h / 2f - cy) * s);
+            return p => (p - c).magnitude - r * s;
+        }
+
+        /// <summary>
+        /// Stroked SVG path data (M L H V C Q A Z, absolute and relative) in a view box of
+        /// <paramref name="w"/> x <paramref name="h"/>, centred and fitted to the icon. Pairs of
+        /// (stroke width, path) may follow for parts drawn at another weight.
+        /// </summary>
+        static Sdf Svg(float w, float h, float width, string d, float width2 = 0f, string d2 = null, float width3 = 0f, string d3 = null)
+        {
+            float s = 2f / Mathf.Max(w, h) * 0.9f;
+            var parts = new List<(List<Vector2> pts, float half)>();
+            void Add(string path, float wd)
+            {
+                foreach (var line in SvgPath.Parse(path))
+                {
+                    var pts = new List<Vector2>();
+                    foreach (var q in line) pts.Add(new Vector2((q.x - w / 2f) * s, (h / 2f - q.y) * s));
+                    parts.Add((pts, wd * 0.5f * s));
+                }
+            }
+            Add(d, width);
+            if (d2 != null) Add(d2, width2);
+            if (d3 != null) Add(d3, width3);
+            return p =>
+            {
+                float best = float.MaxValue;
+                foreach (var (pts, half) in parts)
+                {
+                    if (pts.Count == 1) { best = Mathf.Min(best, (p - pts[0]).magnitude - half); continue; }
+                    for (int i = 0; i + 1 < pts.Count; i++)
+                    {
+                        var a = pts[i]; var ab = pts[i + 1] - a;
+                        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-9f));
+                        best = Mathf.Min(best, (p - a - ab * t).magnitude - half);
+                    }
+                }
+                return best;
+            };
+        }
+
         static Sdf Shape(string name)
         {
             switch (name)
             {
                 case "undo":
-                    return p => Mathf.Min(Arc(p, new Vector2(0.1f, -0.05f), 0.5f, 0.09f, -1.2f, 2.6f),
-                        Poly(p, new[] { new Vector2(-0.75f, 0.3f), new Vector2(-0.25f, 0.42f), new Vector2(-0.52f, -0.05f) }));
+                    // A hooked arrow: back along the top, then round and down.
+                    return Svg(48, 48, 3.6f, "m18 10-11 9 11 9 M8 19h20c13 0 13 18 0 18h-8");
+                case "flash":
+                    // Clear ink: a fresh, clean surface (a glint, and a small sparkle beside it).
+                    return Svg(48, 48, 3.4f, "m24 5 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z M40 5v8 M36 9h8");
+                case "tray":
+                    // Tidy up: three different tools lying neatly on a tray, in perspective.
+                    return Svg(66, 48, 3.0f, "M3 29 15 11H52L63 29 60 38H6Z M3 29H63", 4.6f, "m14 25 7-9 M28 26l5-7 M42 26l4-7", 3.0f, "m21 16 4-5-1 7Z M33 19l3-8 4 2-5 8Z M46 19l1-6q3-3 5 0l-3 7Z");
+                case "rotL":
+                    // Turn the stencil anticlockwise / clockwise: a three-quarter circle ending in a
+                    // solid arrowhead on its tangent, round a centre dot.
+                    return Union(SvgArrow(48, 48, 3.6f, "M24 9A15 15 0 1 0 39 24"), Dot(48, 48, 24, 24, 2.8f));
+                case "rotR":
+                    return Union(SvgArrow(48, 48, 3.6f, "M24 9A15 15 0 1 1 9 24"), Dot(48, 48, 24, 24, 2.8f));
+                case "next":
+                    // Paging: a plain straight arrow (the curved ones mean turning).
+                    return SvgArrow(48, 48, 4.2f, "M8 24H36");
+                case "prev":
+                    return SvgArrow(48, 48, 4.2f, "M40 24H12");
+                case "check":
+                    return Svg(48, 48, 4.4f, "M9 25l10 10 20-22");
+                case "close":
+                    return Svg(48, 48, 4.4f, "M12 12 36 36 M36 12 12 36");
+                case "backspace":
+                    return Svg(48, 48, 3.4f, "M17 12H40V36H17L5 24Z M22 19l10 10 M32 19 22 29");
+                case "updown":
+                    // A small up/down double arrow (the platform height handle).
+                    return Svg(20, 24, 2.1f, "M10 4v16 M6 8l4-4 4 4 M6 16l4 4 4-4");
                 case "plus":
                     return p => Mathf.Min(Seg(p, new Vector2(-0.6f, 0), new Vector2(0.6f, 0), 0.12f), Seg(p, new Vector2(0, -0.6f), new Vector2(0, 0.6f), 0.12f));
                 case "pumpkin":
@@ -133,13 +253,18 @@ namespace PumpkinCarving
                     };
                     return p => Mathf.Max(Poly(p, outer), -Poly(p, inner));
                 }
-                case "turnL":
-                    // Hold-to-turn arrows: a half-turn arc with its head.
-                    return p => Mathf.Min(Arc(p, new Vector2(0f, 0.1f), 0.48f, 0.1f, 0.35f, 3.3f),
-                        Poly(p, new[] { new Vector2(-0.78f, -0.02f), new Vector2(-0.18f, -0.02f), new Vector2(-0.48f, -0.52f) }));
                 case "turnR":
-                    return p => Mathf.Min(Arc(new Vector2(-p.x, p.y), new Vector2(0f, 0.1f), 0.48f, 0.1f, 0.35f, 3.3f),
-                        Poly(new Vector2(-p.x, p.y), new[] { new Vector2(-0.78f, -0.02f), new Vector2(-0.18f, -0.02f), new Vector2(-0.48f, -0.52f) }));
+                {
+                    // Hold-to-turn: only the near, lower half of the turntable's oval, a solid
+                    // arrowhead on that front sweep, pointing the way the front of the pumpkin moves.
+                    var f = SvgArrow(48, 48, 4f, "M6 18C7 34 31 38 40 26");
+                    return p => f(p);
+                }
+                case "turnL":
+                {
+                    var f = SvgArrow(48, 48, 4f, "M6 18C7 34 31 38 40 26");
+                    return p => f(new Vector2(-p.x, p.y));
+                }
                 case "marker":
                     return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.62f, -0.38f), new Vector2(0.32f, 0.56f), new Vector2(0.56f, 0.32f), new Vector2(-0.38f, -0.62f) }),
                         Poly(p, new[] { new Vector2(-0.66f, -0.42f), new Vector2(-0.42f, -0.66f), new Vector2(-0.8f, -0.8f) }));
@@ -238,8 +363,8 @@ namespace PumpkinCarving
                     return p => Mathf.Min(Arc(new Vector2(-p.x, p.y), Vector2.zero, 0.55f, 0.09f, 0.6f, 5.2f),
                         Poly(new Vector2(-p.x, p.y), new[] { new Vector2(0.25f, 0.62f), new Vector2(0.75f, 0.6f), new Vector2(0.5f, 0.18f) }));
                 case "trash":
-                    return p => Mathf.Min(Poly(p, new[] { new Vector2(-0.45f, 0.35f), new Vector2(0.45f, 0.35f), new Vector2(0.35f, -0.75f), new Vector2(-0.35f, -0.75f) }),
-                        Seg(p, new Vector2(-0.6f, 0.52f), new Vector2(0.6f, 0.52f), 0.08f));
+                    // A bin with its lid and slats: remove this (a stencil, a saved pumpkin).
+                    return Svg(48, 48, 3.4f, "M11 14h26 M18 14V8h12v6 M14 19l2 23h16l2-23 M21 22v14 M27 22v14");
                 case "hand":
                     return p => Mathf.Min(Circle(p, new Vector2(0, -0.25f), 0.42f),
                         Mathf.Min(Mathf.Min(Seg(p, new Vector2(-0.3f, 0f), new Vector2(-0.38f, 0.62f), 0.1f), Seg(p, new Vector2(-0.08f, 0.05f), new Vector2(-0.1f, 0.78f), 0.1f)),
@@ -296,6 +421,147 @@ namespace PumpkinCarving
                 default:
                     return p => Circle(p, Vector2.zero, 0.5f);
             }
+        }
+    }
+
+    /// <summary>Flattens SVG path data into polylines (enough of the syntax for icons).</summary>
+    public static class SvgPath
+    {
+        public static List<List<Vector2>> Parse(string d)
+        {
+            var lines = new List<List<Vector2>>();
+            List<Vector2> cur = null;
+            var tokens = Tokenize(d);
+            int i = 0;
+            char cmd = 'M';
+            Vector2 pos = Vector2.zero, start = Vector2.zero, lastCtrl = Vector2.zero;
+            char lastCmd = ' ';
+            float Num() => float.Parse(tokens[i++], System.Globalization.CultureInfo.InvariantCulture);
+            bool IsNum(int k) => k < tokens.Count && !char.IsLetter(tokens[k][0]);
+            while (i < tokens.Count)
+            {
+                if (!IsNum(i)) cmd = tokens[i++][0];
+                bool rel = char.IsLower(cmd);
+                char c = char.ToUpperInvariant(cmd);
+                Vector2 Pt(Vector2 v) => rel ? pos + v : v;
+                switch (c)
+                {
+                    case 'M':
+                        pos = Pt(new Vector2(Num(), Num()));
+                        start = pos;
+                        cur = new List<Vector2> { pos };
+                        lines.Add(cur);
+                        // Further pairs after a move are lines.
+                        cmd = rel ? 'l' : 'L';
+                        break;
+                    case 'L':
+                        pos = Pt(new Vector2(Num(), Num()));
+                        cur.Add(pos);
+                        break;
+                    case 'H':
+                        pos = new Vector2(rel ? pos.x + Num() : Num(), pos.y);
+                        cur.Add(pos);
+                        break;
+                    case 'V':
+                        pos = new Vector2(pos.x, rel ? pos.y + Num() : Num());
+                        cur.Add(pos);
+                        break;
+                    case 'C':
+                    {
+                        var c1 = Pt(new Vector2(Num(), Num()));
+                        var c2 = Pt(new Vector2(Num(), Num()));
+                        var e = Pt(new Vector2(Num(), Num()));
+                        for (int k = 1; k <= 16; k++)
+                        {
+                            float t = k / 16f, u = 1f - t;
+                            cur.Add(u * u * u * pos + 3f * u * u * t * c1 + 3f * u * t * t * c2 + t * t * t * e);
+                        }
+                        lastCtrl = c2;
+                        pos = e;
+                        break;
+                    }
+                    case 'Q':
+                    case 'T':
+                    {
+                        var c1 = c == 'Q' ? Pt(new Vector2(Num(), Num())) : (lastCmd == 'Q' || lastCmd == 'T' ? 2f * pos - lastCtrl : pos);
+                        var e = Pt(new Vector2(Num(), Num()));
+                        for (int k = 1; k <= 12; k++)
+                        {
+                            float t = k / 12f, u = 1f - t;
+                            cur.Add(u * u * pos + 2f * u * t * c1 + t * t * e);
+                        }
+                        lastCtrl = c1;
+                        pos = e;
+                        break;
+                    }
+                    case 'A':
+                    {
+                        float rx = Mathf.Abs(Num()), ry = Mathf.Abs(Num()), rot = Num() * Mathf.Deg2Rad;
+                        bool large = Num() != 0f, sweep = Num() != 0f;
+                        var e = Pt(new Vector2(Num(), Num()));
+                        Arc(cur, pos, e, rx, ry, rot, large, sweep);
+                        pos = e;
+                        break;
+                    }
+                    case 'Z':
+                        cur?.Add(start);
+                        pos = start;
+                        break;
+                    default:
+                        i++;
+                        break;
+                }
+                lastCmd = c;
+            }
+            return lines;
+        }
+
+        /// <summary>SVG endpoint arc to points (the spec's centre conversion).</summary>
+        static void Arc(List<Vector2> into, Vector2 p0, Vector2 p1, float rx, float ry, float phi, bool large, bool sweep)
+        {
+            if (rx < 1e-5f || ry < 1e-5f) { into.Add(p1); return; }
+            float cp = Mathf.Cos(phi), sp = Mathf.Sin(phi);
+            var d = (p0 - p1) * 0.5f;
+            float x1 = cp * d.x + sp * d.y, y1 = -sp * d.x + cp * d.y;
+            float lambda = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
+            if (lambda > 1f) { rx *= Mathf.Sqrt(lambda); ry *= Mathf.Sqrt(lambda); }
+            float num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+            float den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+            float coef = Mathf.Sqrt(Mathf.Max(0f, num / Mathf.Max(den, 1e-9f))) * (large == sweep ? -1f : 1f);
+            float cxp = coef * rx * y1 / ry, cyp = -coef * ry * x1 / rx;
+            var mid = (p0 + p1) * 0.5f;
+            var c = new Vector2(cp * cxp - sp * cyp + mid.x, sp * cxp + cp * cyp + mid.y);
+            float Ang(Vector2 u, Vector2 v) => Mathf.Atan2(u.x * v.y - u.y * v.x, Vector2.Dot(u, v));
+            var a = new Vector2((x1 - cxp) / rx, (y1 - cyp) / ry);
+            var b = new Vector2((-x1 - cxp) / rx, (-y1 - cyp) / ry);
+            float t0 = Ang(Vector2.right, a), dt = Ang(a, b);
+            if (!sweep && dt > 0f) dt -= Mathf.PI * 2f;
+            if (sweep && dt < 0f) dt += Mathf.PI * 2f;
+            int n = Mathf.Max(4, Mathf.CeilToInt(Mathf.Abs(dt) / (Mathf.PI / 24f)));
+            for (int k = 1; k <= n; k++)
+            {
+                float t = t0 + dt * k / n;
+                float ex = rx * Mathf.Cos(t), ey = ry * Mathf.Sin(t);
+                into.Add(new Vector2(cp * ex - sp * ey + c.x, sp * ex + cp * ey + c.y));
+            }
+        }
+
+        static List<string> Tokenize(string d)
+        {
+            var t = new List<string>();
+            var sb = new System.Text.StringBuilder();
+            void Flush() { if (sb.Length > 0) { t.Add(sb.ToString()); sb.Clear(); } }
+            for (int i = 0; i < d.Length; i++)
+            {
+                char ch = d[i];
+                if (char.IsLetter(ch) && ch != 'e') { Flush(); t.Add(ch.ToString()); }
+                else if (ch == ',' || char.IsWhiteSpace(ch)) Flush();
+                else if (ch == '-' && sb.Length > 0 && sb[sb.Length - 1] != 'e') { Flush(); sb.Append(ch); }
+                else if (ch == '.' && sb.ToString().Contains(".")) { Flush(); sb.Append(ch); }
+                else sb.Append(ch);
+            }
+            Flush();
+            return t;
         }
     }
 
@@ -641,6 +907,17 @@ namespace PumpkinCarving
             Surface.Top = accent ? AccentTop : BaseTop;
             Surface.Bottom = accent ? AccentBottom : BaseBottom;
             Surface.Rim = accent ? new Color(1f, 0.9f, 0.6f, 0.8f) : UITheme.Rim;
+            if (m_Hover > 0.01f && Interactable)
+            {
+                // The button you're aiming at lights up before you click: a brighter face and a
+                // bright rim, not just the glow around it.
+                float k = m_Hover;
+                Surface.Top = Color.Lerp(Surface.Top, accent ? Color.Lerp(AccentTop, Color.white, 0.35f) : new Color(0.48f, 0.27f, 0.58f, 0.98f), k * 0.8f);
+                Surface.Bottom = Color.Lerp(Surface.Bottom, accent ? AccentTop : new Color(0.3f, 0.15f, 0.4f, 0.98f), k * 0.8f);
+                Surface.Rim = Color.Lerp(Surface.Rim, new Color(1f, 0.88f, 0.55f, 1f), k);
+                Surface.RimWidth = Mathf.Lerp(0.0015f, 0.0026f, k);
+            }
+            else Surface.RimWidth = 0.0015f;
             Surface.IconColor = accent ? (IconTint == UITheme.Text ? UITheme.TextDark : IconTint) : (Interactable ? IconTint : UITheme.TextDim);
             if (Label != null) Label.color = accent ? LabelActiveColor : (Interactable ? LabelColor : UITheme.TextDim);
             float breath = Pulse > 0f && Interactable ? Pulse * (0.55f + 0.45f * Mathf.Sin(Time.time * 3.2f)) : 0f;

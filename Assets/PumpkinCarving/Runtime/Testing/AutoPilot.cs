@@ -116,6 +116,9 @@ namespace PumpkinCarving
                 case "library": yield return LibraryCheck(); break;
                 case "photo": yield return PhotoCheck(); break;
                 case "hands": yield return HandsCheck(); break;
+                case "glitch": yield return GlitchCheck(); break;
+                case "review": yield return ReviewCheck(); break;
+                case "icons": yield return IconsCheck(); break;
                 default:
                     yield return PanelTour();
                     yield return CarveTour();
@@ -292,6 +295,8 @@ namespace PumpkinCarving
                 yield return Shot("ui_" + tab.ToString().ToLowerInvariant());
             }
             // The World tab's Night toggle must reflect the state after each full transition.
+            m_App.Panel.ShowTab(CarvingPanel.Tab.World);
+            yield return Wait(0.3f);
             m_App.Panel.WorldNightButton.SimulateClick();
             yield return Wait(3.2f);
             Debug.Log($"[AutoPilot] night after toggle on: {m_App.Environment.Night} button={m_App.Panel.WorldNightButton.Toggled}");
@@ -1435,8 +1440,9 @@ namespace PumpkinCarving
         {
             var c = m_App.Bench.PumpkinCenter;
             var right = Vector3.Cross(Vector3.up, -m_Front);
-            var pos = c + m_Front * 0.95f + right * 0.12f + Vector3.up * 0.42f;
-            var target = c - right * 0.2f + Vector3.up * 0.02f;
+            // The pumpkin and, on its right, the panel above the tool tray.
+            var pos = c + m_Front * 0.95f + right * 0.05f + Vector3.up * 0.42f;
+            var target = c + right * 0.17f + Vector3.up * 0.04f;
             return new Pose(pos, Quaternion.LookRotation(target - pos));
         }
 

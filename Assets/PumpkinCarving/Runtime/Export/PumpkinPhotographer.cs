@@ -117,6 +117,8 @@ namespace PumpkinCarving
             }
             if (m_App.Panel != null) Add(m_App.Panel.gameObject);
             if (m_App.PlaceHandle != null) Add(m_App.PlaceHandle.gameObject);
+            if (m_App.HeightHandle != null) Add(m_App.HeightHandle.gameObject);
+            Add(PointerCursors.Instance != null ? PointerCursors.Instance.gameObject : null);
             // The tool rack and floating tools, the tray's turn buttons and displayed pumpkins.
             if (m_App.Rack != null) Add(m_App.Rack.gameObject);
             if (m_App.Shelf != null) Add(m_App.Shelf.gameObject);

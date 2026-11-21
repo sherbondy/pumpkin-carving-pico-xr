@@ -27,6 +27,8 @@ namespace PumpkinCarving
         public PlacementController Placement { get; private set; }
         /// <summary>"Place" button floating above and behind the pumpkin, so moving it is always one pinch away.</summary>
         public UIButton3D PlaceHandle { get; private set; }
+        /// <summary>The small up/down arrow above Move: drag it to raise or lower the platform.</summary>
+        public HeightHandle HeightHandle { get; private set; }
         public LightingRig Rig { get; private set; }
         /// <summary>Photo, 360° GIF and 3D model exports (Share tab).</summary>
         public ShareController Share { get; private set; }
@@ -140,13 +142,15 @@ namespace PumpkinCarving
             UnityMain.Ensure(transform);
             Library = PumpkinLibrary.Create(transform);
             Shelf = DisplayShelf.Create(this);
-            Library.Changed += () => { Shelf.Refresh(); Panel?.RefreshLibrary(); };
+            Library.Changed += () => { Shelf.Refresh(); Panel?.RefreshLibrary(); Environment.RefreshHollowLibrary(); };
             Shelf.Refresh();
             Panel = CarvingPanel.Build(transform, this);
             Panel.Recenter(true);
             PlaceHandle = UIButton3D.Create(Bench.transform, "PlaceHandle", new Vector2(0.09f, 0.032f), "Move", IconFactory.Get("pin"), 0.0115f, true);
             CarvingPanel.StylePrimary(PlaceHandle);
             PlaceHandle.OnClick = TogglePlacement;
+            HeightHandle = HeightHandle.Create(Bench.transform, Bench);
+            PointerCursors.Create(transform, Input);
 
             Ready = true;
             UpdateCarvingActive();
@@ -323,10 +327,10 @@ namespace PumpkinCarving
             AutoCarveCurrent();
         }
 
-        /// <summary>Turns the stencil a step (re-pouncing it if one is on the pumpkin).</summary>
-        public void RotateStencil()
+        /// <summary>Turns the stencil a step, anticlockwise for a positive <paramref name="degrees"/> (re-pouncing it if one is on the pumpkin).</summary>
+        public void RotateStencil(float degrees = 45f)
         {
-            StencilAngle = Mathf.Repeat(StencilAngle + 45f, 360f);
+            StencilAngle = Mathf.Repeat(StencilAngle + degrees, 360f);
             if (Photo != null && Bench.Pumpkin != null && !Auto.Running)
                 Bench.Pumpkin.SetPrint(Photo.Print, m_PhotoCenter, StencilAngle * Mathf.Deg2Rad, Photo.Size, Photo.PrintOpacity);
             else if (m_PendingDesign != null && !Auto.Running) TransferStencil(m_PendingDesign);
@@ -493,6 +497,9 @@ namespace PumpkinCarving
             bool lit = Bench.Pumpkin != null && Bench.Pumpkin.Candle.Lit;
             bool show = !Placement.Active && !Bench.Busy && !lit && Environment.Mode == WorldMode.Passthrough && !Environment.Transitioning;
             if (PlaceHandle.gameObject.activeSelf != show) PlaceHandle.gameObject.SetActive(show);
+            // The height arrow comes with Move (and stays while it's being dragged).
+            bool showHeight = show || HeightHandle.Dragging;
+            if (HeightHandle.gameObject.activeSelf != showHeight) HeightHandle.gameObject.SetActive(showHeight);
             if (!show) { m_HandlePlaced = false; return; }
             // Above and behind the pumpkin as you see it: in view, but clear of your hands while you
             // carve or spin the turntable (a gaze past the pumpkin's top drops below it, too).
@@ -509,8 +516,12 @@ namespace PumpkinCarving
             else
             {
                 float k = MathUtil.Damp(6f, Time.deltaTime);
+                // While the platform is being raised or lowered, Move rides with it exactly.
+                if (HeightHandle.Dragging) k = 1f;
                 t.SetPositionAndRotation(Vector3.Lerp(t.position, pos, k), Quaternion.Slerp(t.rotation, rot, k));
             }
+            // Just above Move, visibly smaller than it.
+            HeightHandle.transform.SetPositionAndRotation(t.position + t.up * (0.016f + 0.01f + HeightHandle.Tall / 2f), t.rotation);
             PlaceHandle.Pulse = Bench.PlacedByUser ? 0.15f : 0.6f;
         }
 
@@ -532,16 +543,38 @@ namespace PumpkinCarving
 
         // ---- Desktop / editor shortcuts ------------------------------------------------------------------
 
+        // Hands or controllers: a short hint when you switch, so the change of input is clear.
+        int m_InputMode = -1, m_PendingMode = -1;
+        float m_PendingSince;
+
+        void UpdateInputModeHint()
+        {
+            if (!OnDevice || Input == null) return;
+            bool controllers = Input.LeftController.Active || Input.RightController.Active;
+            bool hands = Input.LeftHand.Active || Input.RightHand.Active;
+            int mode = controllers ? 1 : hands ? 0 : -1;
+            if (mode < 0 || mode == m_InputMode) { m_PendingMode = -1; return; }
+            // Settled for a moment (tracking flickers while you put controllers down).
+            if (mode != m_PendingMode) { m_PendingMode = mode; m_PendingSince = Time.time; return; }
+            if (Time.time - m_PendingSince < 0.8f) return;
+            bool first = m_InputMode < 0;
+            m_InputMode = mode;
+            m_PendingMode = -1;
+            if (first) return;
+            Panel?.Flash(mode == 1 ? "Controllers: point, then pull the trigger" : "Hands: look at a button and pinch", 4f);
+        }
+
         void Update()
         {
             PipelineWarmup.Poll();
             if (!Ready) return;
             UpdateCarvingActive();
             UpdatePlaceHandle();
+            UpdateInputModeHint();
             Bench.TurnButtonsVisible = !Placement.Active;
             var kb = Keyboard.current;
             if (kb == null) return;
-            for (int i = 0; i < CarveTools.All.Length && i < 7; i++)
+            for (int i = 0; i < CarveTools.All.Length && i < 8; i++)
                 if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.Digit1 + i)].wasPressedThisFrame) { Carving.SelectTool(CarveTools.All[i].Id); Panel.RefreshAll(); }
             if (kb.zKey.wasPressedThisFrame) Undo();
             if (kb.lKey.wasPressedThisFrame) ToggleCandle();

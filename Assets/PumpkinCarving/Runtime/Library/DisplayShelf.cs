@@ -103,8 +103,8 @@ namespace PumpkinCarving
                 to.y = 0f;
                 to = to.sqrMagnitude > 1e-4f ? to.normalized : -bench.forward;
                 var right = Vector3.Cross(Vector3.up, -to);
-                // Clear of the panel (front left) and the tool rack (right).
-                Vector3 off = i == 0 ? -right * 0.3f - to * 0.4f : i == 1 ? right * 0.32f - to * 0.42f : -to * 0.62f;
+                // On the left and behind: the panel and the tool tray have the right-hand side.
+                Vector3 off = i == 0 ? -right * 0.36f - to * 0.06f : i == 1 ? -right * 0.3f - to * 0.42f : -to * 0.6f;
                 var pos = bench.position + off;
                 pos.y = bench.position.y + pk.BottomOffset * pk.transform.lossyScale.y;
                 var rot = Facing(m_Shown[i].FrontU, head - pos);

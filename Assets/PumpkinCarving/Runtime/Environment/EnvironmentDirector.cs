@@ -152,6 +152,13 @@ namespace PumpkinCarving
             StartCoroutine(mode == WorldMode.Immersive ? EnterImmersive() : ExitImmersive());
         }
 
+        /// <summary>Your saved pumpkins changed (saved, removed, restored): the patch follows straight away.</summary>
+        public void RefreshHollowLibrary()
+        {
+            if (m_Hollow == null || Mode != WorldMode.Immersive) return;
+            m_Hollow.ApplyLibrary(PumpkinLibrary.Instance, PumpkinApp.Instance != null ? PumpkinApp.Instance.CurrentEntryId : null);
+        }
+
         IEnumerator EnterImmersive()
         {
             Transitioning = true;

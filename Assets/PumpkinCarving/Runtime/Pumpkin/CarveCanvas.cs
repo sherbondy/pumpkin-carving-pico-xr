@@ -30,6 +30,10 @@ namespace PumpkinCarving
 
         public static BrushStroke Marker(float radius) => new BrushStroke
         { Radius = radius, Softness = 0.0005f, Value = new Vector4(1, 0, 0, 0), Mask = ColorWriteMask.Red, Ink = true };
+
+        /// <summary>Takes marker ink off the skin (nothing else: no carving, no stencil dots).</summary>
+        public static BrushStroke InkEraser(float radius) => new BrushStroke
+        { Radius = radius, Softness = 0.0008f, Value = Vector4.zero, Mask = ColorWriteMask.Red, Ink = true, Erase = true };
     }
 
     /// <summary>

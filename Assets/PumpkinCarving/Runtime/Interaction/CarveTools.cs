@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PumpkinCarving
 {
-    public enum CarveTool { Knife, Gouge, Etcher, Drill, Stamp, Regrow, Marker }
+    public enum CarveTool { Knife, Gouge, Etcher, Drill, Stamp, Regrow, Marker, Eraser }
 
     public enum StampShape { Star, Moon, Bat, Heart, Ghost, Spider }
 
@@ -28,6 +28,7 @@ namespace PumpkinCarving
         public static readonly ToolSpec[] All =
         {
             new ToolSpec { Id = CarveTool.Marker, Name = "Marker", Hint = "", Radius = 0.0013f, Sound = Loop.Etch, HeadLength = 0.012f, HandleLength = 0.11f },
+            new ToolSpec { Id = CarveTool.Eraser, Name = "Eraser", Hint = "", Radius = 0.0035f, Sound = Loop.Etch, HeadLength = 0.016f, HandleLength = 0.1f },
             new ToolSpec { Id = CarveTool.Knife, Name = "Knife", Hint = "", Radius = 0.0012f, Cuts = true, Sound = Loop.Knife, HeadLength = 0.072f, HandleLength = 0.085f },
             new ToolSpec { Id = CarveTool.Gouge, Name = "Gouge", Hint = "", Radius = 0.0075f, Cuts = true, Sound = Loop.Gouge, HeadLength = 0.048f, HandleLength = 0.085f },
             new ToolSpec { Id = CarveTool.Etcher, Name = "Etcher", Hint = "", Radius = 0.0024f, Sound = Loop.Etch, HeadLength = 0.02f, HandleLength = 0.1f },
@@ -116,11 +117,12 @@ namespace PumpkinCarving
 
         /// <param name="size">Working-end scale (S/M/L): the blade, scoop, tip or cutter grows with it and
         /// the handle moves back to meet it.</param>
-        public static GameObject BuildModel(CarveTool tool, StampShape stamp, Transform parent, float size = 1f)
+        /// <param name="text">A stamp's letters (the cutter takes their outline instead of the shape's).</param>
+        public static GameObject BuildModel(CarveTool tool, StampShape stamp, Transform parent, float size = 1f, string text = null)
         {
             var root = new GameObject("Tool_" + tool);
             root.transform.SetParent(parent, false);
-            BuildParts(root, tool, stamp, size);
+            BuildParts(root, tool, stamp, size, text);
             // Scale the working end about the tip; push the handle back by the extra length.
             var spec = Get(tool);
             float shift = (size - 1f) * spec.HeadLength;
@@ -133,9 +135,9 @@ namespace PumpkinCarving
             return root;
         }
 
-        static bool IsHead(string part) => part == "Blade" || part == "Scoop" || part == "Tip" || part == "Bit" || part == "Star" || part == "Nib";
+        static bool IsHead(string part) => part == "Blade" || part == "Scoop" || part == "Tip" || part == "Bit" || part == "Nib" || part == "Pad";
 
-        static void BuildParts(GameObject root, CarveTool tool, StampShape stamp, float size)
+        static void BuildParts(GameObject root, CarveTool tool, StampShape stamp, float size, string text)
         {
             var metal = Mat(new Color(0.78f, 0.80f, 0.84f), 6, 0.28f, 0.6f);
             var wood = Mat(new Color(0.55f, 0.34f, 0.18f), 1, 0.6f, 0.04f);
@@ -198,20 +200,28 @@ namespace PumpkinCarving
                 }
                 case CarveTool.Stamp:
                 {
-                    var poly = StampPolygon(stamp, 0.04f);
+                    var contours = string.IsNullOrEmpty(text) ? new List<Vector2[]> { StampPolygon(stamp, 0.04f) } : LetterStamp.Contours(text, 0.04f);
                     var ring = new MeshBuilder();
-                    for (int i = 0; i < poly.Length; i++)
+                    float x0 = 0f, x1 = 0f;
+                    foreach (var poly in contours)
                     {
-                        var a = poly[i];
-                        var c = poly[(i + 1) % poly.Length];
-                        var mid = (a + c) * 0.5f;
-                        float len = (c - a).magnitude;
-                        float ang = Mathf.Atan2(c.y - a.y, c.x - a.x) * Mathf.Rad2Deg;
-                        ProcMesh.AddBox(ring, new Vector3(mid.x, mid.y, -0.006f), new Vector3(len + 0.0008f, 0.0009f, 0.012f), Quaternion.Euler(0, 0, ang), Color.white);
+                        // Letters have many points: a wall segment every few is plenty for the model.
+                        int stepBy = poly.Length > 80 ? 3 : 1;
+                        for (int i = 0; i < poly.Length; i += stepBy)
+                        {
+                            var a = poly[i];
+                            var c = poly[(i + stepBy) % poly.Length];
+                            var mid = (a + c) * 0.5f;
+                            float len = (c - a).magnitude;
+                            float ang = Mathf.Atan2(c.y - a.y, c.x - a.x) * Mathf.Rad2Deg;
+                            ProcMesh.AddBox(ring, new Vector3(mid.x, mid.y, -0.006f), new Vector3(len + 0.0008f, 0.0009f, 0.012f), Quaternion.Euler(0, 0, ang), Color.white);
+                            x0 = Mathf.Min(x0, a.x); x1 = Mathf.Max(x1, a.x);
+                        }
                     }
                     Part(root, "Cutter", ring.ToMesh("Cutter"), metal);
                     var knob = new MeshBuilder();
-                    ProcMesh.AddRoundedBox(knob, new Vector3(0, 0, -0.022f), new Vector3(0.02f, 0.02f, 0.02f), 0.008f, Quaternion.identity, Color.white);
+                    float knobW = Mathf.Max(0.02f, (x1 - x0) * 0.8f);
+                    ProcMesh.AddRoundedBox(knob, new Vector3((x0 + x1) * 0.5f, 0, -0.022f), new Vector3(knobW, 0.02f, 0.02f), 0.008f, Quaternion.identity, Color.white);
                     Part(root, "Knob", knob.ToMesh("Knob"), orange);
                     break;
                 }
@@ -225,21 +235,53 @@ namespace PumpkinCarving
                     Part(root, "End", ProcMesh.Tube("End", new[] { new Vector3(0, 0, -0.12f), new Vector3(0, 0, -0.13f) }, new[] { 0.0072f, 0.005f }, 16, Color.white), orange);
                     break;
                 }
+                case CarveTool.Eraser:
+                {
+                    // A chunky pink eraser on a short purple sleeve: clearly not the marker's nib.
+                    var pink = Mat(new Color(0.95f, 0.5f, 0.6f), 0, 0.75f, 0.03f);
+                    var lilac = Mat(new Color(0.42f, 0.24f, 0.58f), 0, 0.4f, 0.05f);
+                    var pad = new MeshBuilder();
+                    ProcMesh.AddRoundedBox(pad, new Vector3(0, 0, -0.008f), new Vector3(0.012f, 0.008f, 0.016f), 0.0035f, Quaternion.identity, Color.white);
+                    Part(root, "Pad", pad.ToMesh("Pad"), pink);
+                    var sleeve = new MeshBuilder();
+                    ProcMesh.AddRoundedBox(sleeve, new Vector3(0, 0, -0.022f), new Vector3(0.0135f, 0.0095f, 0.014f), 0.002f, Quaternion.identity, Color.white);
+                    Part(root, "Sleeve", sleeve.ToMesh("Sleeve"), metal);
+                    Part(root, "Body", ProcMesh.Tube("Body", new[] { new Vector3(0, 0, -0.028f), new Vector3(0, 0, -0.115f) }, new[] { 0.0062f, 0.0066f }, 14, Color.white), lilac);
+                    break;
+                }
                 default:
                 {
-                    Part(root, "Stick", ProcMesh.Tube("Stick", new[] { new Vector3(0, 0, -0.012f), new Vector3(0, 0, -0.17f) }, new[] { 0.0035f, 0.005f }, 10, Color.white), dark);
-                    var star = new MeshBuilder();
-                    var pts = StencilLibrary.Star(Vector2.zero, 0.012f, 0.005f, 5, 0f);
-                    int c = star.AddVertex(Vector3.zero, Vector3.back, Vector2.zero, Color.white);
-                    foreach (var p in pts) star.AddVertex(new Vector3(p.x, p.y, 0), Vector3.back, Vector2.zero, Color.white);
-                    for (int i = 0; i < pts.Length; i++)
-                    {
-                        star.AddTriangle(c, c + 1 + i, c + 1 + (i + 1) % pts.Length);
-                        star.AddTriangle(c, c + 1 + (i + 1) % pts.Length, c + 1 + i);
-                    }
+                    // Regrow: a wand with a small glowing bead as its working tip, and its star
+                    // at the far end, well clear of where it touches the pumpkin.
                     var glow = Mat(new Color(1f, 0.85f, 0.4f), 0, 0.3f, 0.04f);
                     glow.SetColor("_Emission", new Color(1.2f, 0.8f, 0.3f));
-                    Part(root, "Star", star.ToMesh("Star"), glow);
+                    var bead = new MeshBuilder();
+                    ProcMesh.AddTube(bead, new List<Vector3> { new Vector3(0, 0, 0.0005f), new Vector3(0, 0, -0.003f), new Vector3(0, 0, -0.0065f) }, new List<float> { 0.0015f, 0.0034f, 0.0018f }, 12, Color.white);
+                    Part(root, "Tip", bead.ToMesh("Bead"), glow);
+                    Part(root, "Stick", ProcMesh.Tube("Stick", new[] { new Vector3(0, 0, -0.006f), new Vector3(0, 0, -0.165f) }, new[] { 0.0028f, 0.0045f }, 10, Color.white), dark);
+                    var star = new MeshBuilder();
+                    var pts = StencilLibrary.Star(Vector2.zero, 0.011f, 0.0045f, 5, 0f);
+                    // Two faces a little apart, so it reads from both sides.
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float z = side == 0 ? 0.0012f : -0.0012f;
+                        var nrm = side == 0 ? Vector3.forward : Vector3.back;
+                        int c = star.AddVertex(new Vector3(0, 0, z), nrm, Vector2.zero, Color.white);
+                        foreach (var p in pts) star.AddVertex(new Vector3(p.x, p.y, z), nrm, Vector2.zero, Color.white);
+                        for (int i = 0; i < pts.Length; i++)
+                        {
+                            if (side == 0) star.AddTriangle(c, c + 1 + i, c + 1 + (i + 1) % pts.Length);
+                            else star.AddTriangle(c, c + 1 + (i + 1) % pts.Length, c + 1 + i);
+                        }
+                    }
+                    var topper = new GameObject("Topper");
+                    topper.transform.SetParent(root.transform, false);
+                    topper.transform.localPosition = new Vector3(0f, 0.011f, -0.168f);
+                    topper.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    topper.AddComponent<MeshFilter>().sharedMesh = star.ToMesh("Star");
+                    var tr = topper.AddComponent<MeshRenderer>();
+                    tr.sharedMaterial = glow;
+                    tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     break;
                 }
             }

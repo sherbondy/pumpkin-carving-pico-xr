@@ -205,6 +205,22 @@ namespace PumpkinCarving
             { "Pinch a table or the floor", "捏合选择桌面或地面" },
             { "Click a table or the floor", "点击桌面或地面" },
             { "Couldn't open that photo", "无法打开这张照片" },
+
+            // 1.2: eraser, free gouge, letter stamps, deleting saved pumpkins
+            { "Eraser", "橡皮擦" },
+            { "Free", "自由" },
+            { "Stamp ink", "印出墨线" },
+            { "Cut", "直接切" },
+            { "Clear", "清空" },
+            { "Use word", "使用文字" },
+            { "space", "空格" },
+            { "Press the stamp onto the pumpkin", "把切模按在南瓜上" },
+            { "Making designs…", "正在生成图案……" },
+            { "Undo delete", "撤销删除" },
+            { "Pumpkin deleted", "南瓜已删除" },
+            { "Pumpkin restored", "南瓜已恢复" },
+            { "Controllers: point, then pull the trigger", "手柄：指向按钮，再扣扳机" },
+            { "Hands: look at a button and pinch", "手势：看向按钮并捏合" },
         };
     }
 }

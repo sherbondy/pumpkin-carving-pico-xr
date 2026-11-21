@@ -30,6 +30,8 @@ namespace PumpkinCarving
     sealed class LibraryIndex
     {
         public List<LibraryEntry> Entries = new List<LibraryEntry>();
+        /// <summary>Deleted, but still recoverable until the next delete or the next launch.</summary>
+        public List<LibraryEntry> Trash = new List<LibraryEntry>();
     }
 
     /// <summary>
@@ -73,6 +75,10 @@ namespace PumpkinCarving
             {
                 if (File.Exists(IndexPath)) m_Index = JsonUtility.FromJson<LibraryIndex>(File.ReadAllText(IndexPath)) ?? new LibraryIndex();
                 m_Index.Entries.RemoveAll(e => e == null || !Directory.Exists(Dir(e.Id)));
+                if (m_Index.Trash == null) m_Index.Trash = new List<LibraryEntry>();
+                // Deletions from last time are final now.
+                foreach (var e in m_Index.Trash) if (e != null) Purge(e);
+                m_Index.Trash.Clear();
             }
             catch (Exception e)
             {
@@ -226,10 +232,47 @@ namespace PumpkinCarving
         public void Delete(LibraryEntry e, bool save = true)
         {
             m_Index.Entries.Remove(e);
+            Purge(e);
+            if (save) SaveIndex();
+        }
+
+        void Purge(LibraryEntry e)
+        {
             try { if (Directory.Exists(Dir(e.Id))) Directory.Delete(Dir(e.Id), true); } catch (Exception) { }
             if (m_Thumbs.TryGetValue(e.Id, out var t)) { ObjectUtil.SafeDestroy(t); m_Thumbs.Remove(e.Id); }
             if (m_Summaries.TryGetValue(e.Id, out var s)) { ObjectUtil.SafeDestroy(s); m_Summaries.Remove(e.Id); }
-            if (save) SaveIndex();
+        }
+
+        /// <summary>The pumpkin <see cref="Remove"/> took out last, while it can still come back.</summary>
+        public LibraryEntry Removed => m_Index.Trash.Count > 0 ? m_Index.Trash[m_Index.Trash.Count - 1] : null;
+        int m_RemovedAt;
+
+        /// <summary>
+        /// Takes a pumpkin out of the library (the list, the displays and Spooky Hollow's patch), with
+        /// a way back: <see cref="Restore"/> brings it back until the next removal or the next launch.
+        /// </summary>
+        public void Remove(LibraryEntry e)
+        {
+            if (e == null || !m_Index.Entries.Contains(e)) return;
+            // Only the latest removal can be undone; earlier ones become final.
+            foreach (var old in m_Index.Trash) Purge(old);
+            m_Index.Trash.Clear();
+            m_RemovedAt = m_Index.Entries.IndexOf(e);
+            m_Index.Entries.Remove(e);
+            m_Index.Trash.Add(e);
+            Debug.Log($"[Library] Removed {e.Id} (undo available)");
+            SaveIndex();
+        }
+
+        public bool Restore()
+        {
+            var e = Removed;
+            if (e == null) return false;
+            m_Index.Trash.Remove(e);
+            m_Index.Entries.Insert(Mathf.Clamp(m_RemovedAt, 0, m_Index.Entries.Count), e);
+            Debug.Log($"[Library] Restored {e.Id}");
+            SaveIndex();
+            return true;
         }
 
         public void SetDisplayed(LibraryEntry e, bool on)

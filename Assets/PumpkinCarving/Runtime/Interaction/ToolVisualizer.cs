@@ -34,7 +34,7 @@ namespace PumpkinCarving
         public void Rebuild()
         {
             if (m_Model != null) Destroy(m_Model);
-            m_Model = CarveTools.BuildModel(m_Ctrl.Tool, m_Ctrl.Stamp, transform, m_Ctrl.SizeScale);
+            m_Model = CarveTools.BuildModel(m_Ctrl.Tool, m_Ctrl.Stamp, transform, m_Ctrl.SizeScale, m_Ctrl.StampText);
             m_Model.SetActive(false);
         }
 
@@ -114,9 +114,10 @@ namespace PumpkinCarving
                 {
                     show = true;
                     carving = directStroke;
-                    if (m_Ctrl.TryGetStuckKnife(tipPointer, out var stuck))
+                    if (m_Ctrl.TryGetWorkPose(tipPointer, out var stuck))
                     {
-                        // The knife stays in its slot; the hand saws it along.
+                        // A tool at work is drawn where it works (the knife in its slot, the gouge at
+                        // its depth, a pencil on the skin), not wherever the finger has wandered.
                         pos = stuck.position;
                         rot = stuck.rotation;
                     }

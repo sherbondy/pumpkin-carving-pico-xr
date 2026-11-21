@@ -14,7 +14,31 @@ inside and enjoy your jack-o'-lantern on your real kitchen table or out in the i
 *Spooky Hollow*. Keep your favourites in the Library, and share them as a photo, a spinning GIF or
 a 3D model.
 
-## What's new in 1.1
+## What's new in 1.2
+
+Easier carving and clearer controls, from a hands-on review. Tools now work at their own depth
+instead of demanding exact tip placement (the knife goes right through on contact and pulls out
+without a mark; the gouge digs to its preset or follows your push in the new **Free** mode, and
+never hides tunnels under the skin), the knife keeps to the region it went into, and a new
+**Eraser** fixes marker slips. The panel sits beside the tools on your right, the icons say what
+they do, a pointer dot shows what a controller aims at, and a small arrow above **Move** raises
+or lowers the platform. Photo designs now find the photo's subject, **letters and words** stamp
+as ink or cut (with stencil bridges), and the Library shows the real pumpkins and can delete one,
+with undo. Full details, with before-and-after pictures, are in the
+[release notes](RELEASE_NOTES.md).
+
+<table>
+  <tr>
+    <td width="50%"><img src="Docs/media/1.2/03-glitch-before-after.jpg" alt="The same gouged hole from two angles: in 1.1 patches of skin over hidden tunnels, in 1.2 cleanly open"></td>
+    <td width="50%"><img src="Docs/media/1.2/10-stamps.jpg" alt="The letter keypad, BOO as an ink guide, BOO cut with bridges, and lit"></td>
+  </tr>
+  <tr>
+    <td><img src="Docs/media/1.2/04-panel.jpg" alt="The panel moved from the left to the right, beside the tool tray"></td>
+    <td><img src="Docs/media/1.2/08-photo.jpg" alt="Photo cards keep the photo's proportions and its subject; Glow, Silhouette and Outline carved"></td>
+  </tr>
+</table>
+
+## Previously, in 1.1
 
 Carving now feels like carving: deliberate, hard to ruin and true to the angle you hold the tool.
 There's also much more to make and keep. Full details are in the
@@ -59,7 +83,7 @@ pumpkin (hold-to-turn buttons at its front), either hand can place the station, 
 permission prompt comes first, far less text on the panels, and fixes for the lid, the spooks,
 photos, the GIF and the light icon.
 
-### Previously, in 1.0
+### And in 1.0
 
 <table>
   <tr>
@@ -130,7 +154,7 @@ simulated room for passthrough (see [Recording the walkthrough](#recording-the-w
 The photo, GIF and GLB are what the Share tab saved during that recording. The kitchen frames
 are screen captures from the PICO Emulator.</sub>
 
-- Package: `com.pumpkincarving.carveolantern` · version 1.1.0 (code 2)
+- Package: `com.pumpkincarving.carveolantern` · version 1.2.0 (code 3)
 - Unity 6000.2.6f2 · URP 17.2 · PICO Unity SDK 6.1.1 (`com.bytedance.pico.xr`) · XR Hands 1.9 · Input System
 - Android, IL2CPP ARM64, Vulkan, multiview, min SDK 29
 
@@ -138,12 +162,15 @@ are screen captures from the PICO Emulator.</sub>
 
 | Panel tab | What it does |
 | --- | --- |
-| **Carve** | Seven tools: Marker, Knife, Gouge, Etcher, Drill, Stamps (cookie cutters: star, moon, bat, heart, ghost, spider) and Regrow. Sizes S/M/L (the tool's working end grows with the size), Gouge depth, stamp shape, Clear ink. **Fingertip** switches between floating tools and tools on your fingertip; **Tidy up** puts the floating tools back on their rack. |
-| **Stencils** | Eight classic patterns. Picking one pounces a dotted guide onto the side of the pumpkin facing you; the rotate button turns it in 45° steps. **Auto-Carve** carves it. **Photo** (and, where the headset has a camera app, the camera button) puts a picture on the pumpkin: the photo itself to trace with the marker, or three designs made from it to carve (see below). |
+| **Carve** | Eight tools: Marker, Eraser, Knife, Gouge, Etcher, Drill, Stamps and Regrow. Sizes S/M/L (the tool's working end grows with the size; never its depth), Gouge depth (Shallow, Medium, Deep or **Free**), and for Stamps a shape (star, moon, bat, heart, ghost, spider) or **letters** typed on a keypad, applied as **Stamp ink** or **Cut**. Clear ink. **Fingertip** switches between floating tools and tools on your fingertip; **Tidy up** puts the floating tools back on their tray. |
+| **Stencils** | Eight classic patterns. Picking one pounces a dotted guide onto the side of the pumpkin facing you; two buttons turn it anticlockwise or clockwise in 45° steps. **Auto-Carve** carves it. **Photo** (and, where the headset has a camera app, the camera button) puts a picture on the pumpkin: the photo itself to trace with the marker, or three designs made from its subject to carve (see below). |
 | **Light** | **Light it up!** carves a zig-zag lid, drops in a candle and turns the room to night. Five flame colours. Night, Music and Sounds switches. |
-| **World** | **Your Room** (passthrough) or **Spooky Hollow** (immersive). Spooks, Spiders and Night switches, **Place on a real surface**, and the language button (English / 中文). |
+| **World** | **Your Room** (passthrough) or **Spooky Hollow** (immersive). Spooks, Spiders (starts on, remembered) and Night switches, **Place on a real surface**, and the language button (English / 中文). |
 | **Share** | **Snap a photo** (1600×1600 JPEG) of the side you're looking at, a **360° spin GIF** (72 frames at 25 fps, 400×400; the preview plays every frame) or a **3D model** (GLB). Files go to `Pictures/Carve-o-Lantern` and `Download/Carve-o-Lantern`. |
-| **Library** | **New** pumpkin of seven kinds (Classic, Tall, Cinderella, white Ghost, Blue, Warty, Mini), **Save**, and your saved pumpkins: tap one to carve it again (carving, marker ink, lid and candle come back as they were), and the eye shows it on display beside the station. |
+| **Library** | **New** pumpkin of seven kinds (Classic, Tall, Cinderella, white Ghost, Blue, Warty, Mini), each button showing the real pumpkin at a shared scale; **Save**; and your saved pumpkins: tap one to carve it again (carving, marker ink, lid and candle come back as they were), the eye shows it on display beside the station, and the bin deletes it (from the list, the displays and Spooky Hollow) with **Undo delete** to bring it back; ← / → page through more than four. |
+
+The panel stands on your right, just behind and above the tool tray, so one glance takes in
+the panel and the tools.
 
 **Carving**
 
@@ -152,42 +179,62 @@ in shell space), so every tool cuts at the angle you hold it: a drill pushed in 
 angled tunnel, a slanted knife a slanted slit, and the walls of every cut render as they are.
 Pieces that a cut frees (in 3D, so slanted cuts count) pop out as chunks.
 
-- **Marker:** draws on the skin. Any shape you close off becomes a region with a marching dotted
-  outline, recalculated after every bit of ink.
-- **Knife:** stab it in, then saw: moving it in and out (and back and forth) is what makes
-  progress, so the cut follows your hand only as fast as you saw. Near a marker line the cut is
-  drawn towards it, with a little hand-made wobble. Push deeper to cut deeper; once it's through
-  it stays through while you saw on.
-- **Gouge / Etcher:** scoop or peel at the tip. They dig in gradually however hard you push,
-  follow your hand at a steady pace, and a stroke that starts inside a marked region stays
-  inside it (one that starts outside stays outside). The etcher only takes the skin.
+Tools don't need the tip held at an exact depth. Once a tool touches the pumpkin it works at its
+own depth while your hand moves in or out, and it's drawn where it works, not where your hand
+wandered. Letting go stops the cut, holds the tool's angle and draws it straight out before it
+rejoins your hand, so pulling away never adds a mark.
+
+- **Marker, Etcher, Eraser** (pencils): draw on the skin through small lifts and pushes. A
+  larger lift pauses the line with the tool waiting where it was; come back and the same line
+  carries on; lift farther (or wander off sideways) and it lets go. Any shape you close off with
+  the marker becomes a region with a marching dotted outline. The etcher only takes the skin.
+  The **Eraser** takes marker ink off (only ink: no carving, no stencil dots), for repairing a
+  region's outline.
+- **Knife:** sinks right through the wall on contact, faster than your hand, and stays through
+  while you saw along. It keeps to the marked region it went into: near that region's line the cut
+  is drawn onto it (with a little hand-made wobble), and if your hand strays into a neighbouring
+  region the cut slides along the line instead of crossing it. Small grip wobbles are absorbed.
+- **Gouge:** Shallow, Medium and Deep dig to their depth by themselves; **Free** follows how
+  hard you push, never deeper than Deep. The whole scoop stays above that depth (an inner wall
+  is always left to glow), and the channel is cut open back to the skin along the tool, so
+  nothing is hollowed out unseen under a roof of skin. A stroke that starts inside a marked
+  region stays inside it (one that starts outside stays outside).
 - **Drill / Stamps:** bore or press in along the tool's own axis and twist; the cutter's outline
-  turns with your hand (hold the heart upside down for an upside-down heart).
+  turns with your hand (hold the heart upside down for an upside-down heart). **Stamp ink**
+  leaves the shape's outline (or a word's) as marker ink to carve by hand; **Cut** cuts it.
+  Letters are stencil letters: every enclosed centre (A, B, D, O, P, R, 0, 4, 6, 8, 9...) keeps
+  bridges of skin to the pumpkin, in the cut and in the ink guide alike, so centres never drop out.
 - **Regrow** puts flesh back. **Undo** steps back through carving and ink.
 
-**Floating tools** (the default). The tools rest on a little rack beside the turntable, on your
-right. Pinch a tool's **handle** to use it; let go and it stays floating where you left it. Pinch
-its **head** (blade, nib, scoop...) to place it: let go with its tip near the pumpkin and it parks
-there, and the marked region it's parked in glows. Picking a parked tool up by its handle works
-in precision mode: your hand's motion is scaled down and the tool stays within a few centimetres
-of where you parked it (and inside its region). A tool button on the Carve tab brings that tool
-to float in front of you; a pinch on a tool from afar brings it to your hand. Let go of a tool
-over the tray (or just beside it) and it snaps back into its slot; **Tidy up** sends them all
-back. With **Fingertip** on, the selected tool rides on your index fingertip instead (Carve tab
-only).
+**Floating tools** (the default). The tools rest on a tray beside the turntable, on your right,
+and ride with it exactly when it moves. Pinch a tool anywhere (a generous reach), by the blade or
+the handle, and it's ready to carve, held just as you took it (it never jumps or turns in your
+hand). Let go and it stays floating where you left it; let go with its tip at the
+pumpkin and it parks there, pointing in, and the marked region it's parked in glows (picked up
+again, it keeps to that region). A tool button on the Carve tab brings that tool to float in
+front of you; a pinch on a tool from afar brings it to your hand. Let go of a tool over the tray
+(or just beside it) and it snaps back into its slot; **Tidy up** sends them all back. With
+**Fingertip** on, the selected tool rides on your index fingertip instead (Carve tab only).
 
 **Photo designs.** A picture from the headset's gallery (system Photo Picker, no storage
-permission needed) or its camera app is turned, on a worker thread, into: **Photo** (the picture
-printed on the skin, to trace), **Glow** (three tones in a soft oval: lights shaved thinnest so
-they glow brightest), **Silhouette** (the subject, found with Otsu's threshold and cleaned up,
-cut right through) and **Outline** (its edges etched as glowing lines). Each card previews the
-design lit; **Auto-Carve** carves it top to bottom.
+permission needed) or its camera app goes on the pumpkin straight away; its designs follow a
+moment later (made on a worker thread). They start from the photo's **subject**: the colours
+that run along the picture's border are learnt as background (a colour on just one short
+stretch of it is taken for the subject touching the frame), every pixel is scored against them
+with a gentle centre prior, and the split is refined with colour models of both sides and
+neighbourhood smoothing (a light GrabCut). Then **Photo** (the picture printed on the skin, to
+trace), **Glow** (the subject in four tones: light parts shaved thinnest so they glow brightest,
+even its darkest parts shaved a little so the shape reads; the background left as skin),
+**Silhouette** (the subject, smoothed, cut right through) and **Outline** (the subject's contour
+as one continuous line, plus its strongest inner edges found with Canny). Each card previews the
+design lit, at the photo's own proportions; **Auto-Carve** carves it top to bottom.
 
 **Library.** Saved under the app's files (`library/<id>`: thumbnail, gzipped carve volume,
 marker ink, carve summary). The pumpkin on the turntable is saved when you start another, open a
-saved one or leave the app. Displayed pumpkins stand behind the station, carving towards you and
-lit if they were; in Spooky Hollow your pumpkins take the patch's lantern spots nearest the
-clearing.
+saved one or leave the app. Displayed pumpkins stand on your left and behind the station,
+carving towards you and lit if they were; in Spooky Hollow your pumpkins take the patch's
+lantern spots nearest the clearing. A deleted pumpkin can be brought back until you delete
+another or restart the app.
 
 **Inputs**
 
@@ -204,11 +251,18 @@ clearing.
   the camera image. In Spooky Hollow (no passthrough) the hand glows softly (without the
   forearm). Hands are never drawn into exports.
 - **Turning the pumpkin:** only the tray turns it. Hold one of the two arrow buttons at the front
-  of the tray (always on your side; they start slow and speed up), or pinch the tray's rim and
-  drag. A pinch on the pumpkin itself does nothing.
-- **Controllers:** grip picks up a floating tool; point and pull the trigger for buttons.
+  of the tray (always on your side; they start slow and speed up): each shows the near half of
+  the turntable with its arrow pointing the way the front of the pumpkin moves. Or pinch the
+  tray's rim and drag. A pinch on the pumpkin itself does nothing.
+- **Controllers:** grip picks up a floating tool; point and pull the trigger for buttons. On the
+  menus a small dot (with a faint ray back to the controller) marks where you're pointing, and
+  the button under it lights up before you click. (No dot for eye gaze; nothing over the
+  pumpkin.) Switching between hands and controllers shows a one-line reminder of how to click.
 - **Placement:** pinch **Move** above the pumpkin (or *World → Place on a real surface*), then
   pinch a table or the floor. Whichever hand pinched last aims, so either hand works.
+- **Height:** drag the small up/down arrow just above **Move** to raise or lower the platform
+  without moving it sideways (on a table it stands on a wooden riser, up to 45 cm; on the floor
+  the stump grows or shrinks).
 - **PICO Emulator:** eye-hand mode, the mouse is your eyes and a click is a pinch. Click a tool on
   the rack to carve with it along the cursor (drag on the pumpkin); there's no sawing needed.
 
@@ -220,7 +274,7 @@ runtime didn't), then starts the features. Declined features fall back.
 **Languages.** English and Simplified Chinese (简体中文), following the system language or the
 World tab's button; force one with `-e lang zh`.
 
-Editor shortcuts: `1–7` tools, `Z` undo, `T` cycle stencil, `C` auto-carve, `L` candle,
+Editor shortcuts: `1–8` tools, `Z` undo, `T` cycle stencil, `C` auto-carve, `L` candle,
 `N` night, `I` immersive, `P` placement. Mouse acts as gaze + pinch.
 
 ## Build
@@ -231,7 +285,7 @@ All builds are scripted (batch mode works without opening the Editor UI):
 U=/Applications/Unity/Hub/Editor/6000.2.6f2/Unity.app/Contents/MacOS/Unity
 $U -batchmode -projectPath . -buildTarget Android \
    -executeMethod PumpkinCarving.EditorTools.BuildScript.BuildRelease -logFile build.log
-# → Builds/CarveOLantern-1.1.0.apk      (BuildDevelopment → Builds/CarveOLantern-1.1.0-dev.apk)
+# → Builds/CarveOLantern-1.2.0.apk      (BuildDevelopment → Builds/CarveOLantern-1.2.0-dev.apk)
 ```
 
 Each build re-applies the project configuration (`ProjectConfigurator`), rebuilds the asset
@@ -248,7 +302,7 @@ keyAlias=carveolantern
 keyPassword=…
 ```
 
-Install on a headset: `adb install -r -g Builds/CarveOLantern-1.1.0.apk`.
+Install on a headset: `adb install -r -g Builds/CarveOLantern-1.2.0.apk`.
 
 Other editor tools (menu **Pumpkin Carving**, or `-executeMethod`):
 
@@ -284,7 +338,13 @@ $U -batchmode -projectPath . -buildTarget Android \
 adb shell am start -n com.pumpkincarving.carveolantern/com.unity3d.player.UnityPlayerActivity -e autopilot tour
 ```
 
-Scenarios: `tools` (marker regions, sawing knife at a slant, region-bound gouge, angled drill,
+Scenarios: `review` (the 1.2 fixes one after another, with a still each: pencils through lifts
+and pushes, the gouge pushed far past Deep, the knife kept to its region and pulled out cleanly,
+the eraser, the panel beside the tools, the new icons, the pointer dot, the height arrow, the
+Spiders switch, BOO stamped as ink and cut, kind thumbnails and deleting with undo), `glitch`
+(a photo, a marker outline, the gouge pushed deep, a sawn circle, then an orbit of close-ups
+without further cutting: nothing inside an opening should appear or vanish between angles; add
+`-autopilotPhoto <file>` in the Editor to use a real picture), `tools` (marker regions, sawing knife at a slant, region-bound gouge, angled drill,
 upside-down stamp, floating tools: grabbing, parking, region glow, letting go over the tray),
 `hands` (hand visuals in the room and in the Hollow; without tracked hands, such as on the
 emulator in controller mode or in the Editor, a posed pair reaches for the pumpkin; on a device,
